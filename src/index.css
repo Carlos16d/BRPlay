@@ -1,0 +1,235 @@
+@import "tailwindcss";
+
+@theme {
+  --color-netflix-red: #E50914;
+  --color-bg-dark: #121420;
+  --color-bg-darker: #0F111A;
+  --color-gray-br: #8E8E93;
+  --color-gray-light: #B0B0B0;
+  --color-gray-dark: #565F89;
+  --color-profile-blue: #1b81e6;
+  --color-profile-red: #e50914;
+  --color-profile-green: #2b9d47;
+  --color-profile-orange: #e67e22;
+  --color-player-blue: #7AA2F7;
+  --color-player-dark: #0F111A;
+  --color-player-gray: #24283B;
+  --color-log-green: #9ECE6A;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: #121420;
+    color: #ffffff;
+    font-family: var(--font-sans);
+  }
+
+  /* Custom scrollbars hidden for carousels */
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  /* Slim themed scrollbar for panels/logs */
+  .br-scrollbar::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+  .br-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .br-scrollbar::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.25);
+    border-radius: 9999px;
+  }
+  .br-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.4);
+  }
+}
+
+.panel-gradient {
+  background: linear-gradient(180deg, #2b1055 0%, #7597de 100%);
+}
+
+:root {
+  --glass-opacity: 0.38;
+  --glass-bg-alpha: 0.42;
+  --glass-surface-alpha: 0.52;
+  --glass-blur: 22px;
+  --glass-rim-alpha: 0.28;
+  --glass-saturate: 180%;
+}
+
+.glass-bottom-nav,
+.liquid-glass-bar {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.12) 0%,
+    rgba(30, 32, 44, var(--glass-bg-alpha)) 24%,
+    rgba(18, 20, 30, calc(var(--glass-bg-alpha) + 0.12)) 100%
+  );
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  border: 1px solid rgba(255, 255, 255, var(--glass-rim-alpha));
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.36),
+    inset 0 -1px 0.5px rgba(255, 255, 255, 0.1),
+    0 12px 36px rgba(0, 0, 0, 0.48),
+    0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.liquid-glass-pill {
+  background: rgba(24, 26, 38, var(--glass-bg-alpha));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  border: 1px solid rgba(255, 255, 255, calc(var(--glass-rim-alpha) * 0.85));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+.liquid-glass-sheet {
+  background: linear-gradient(
+    180deg,
+    rgba(38, 40, 56, calc(var(--glass-surface-alpha) + 0.16)) 0%,
+    rgba(16, 18, 28, calc(var(--glass-surface-alpha) + 0.3)) 100%
+  );
+  backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(200%);
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 10px)) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, calc(var(--glass-rim-alpha) + 0.04));
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.34),
+    0 24px 64px rgba(0, 0, 0, 0.65);
+}
+
+.liquid-glass-lens {
+  background: radial-gradient(
+    ellipse at 50% 0%,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(255, 255, 255, 0.09) 55%,
+    rgba(255, 255, 255, 0.04) 100%
+  );
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.55),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.16),
+    inset 0 0 14px rgba(255, 255, 255, 0.08),
+    0 8px 24px rgba(0, 0, 0, 0.4);
+  transition: box-shadow 260ms ease, background 260ms ease;
+}
+
+.liquid-glass-lens-active {
+  box-shadow:
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.72),
+    inset 0 -2px 2px rgba(255, 255, 255, 0.24),
+    inset -2px 0 8px rgba(56, 189, 248, 0.42),
+    inset 2px 0 8px rgba(244, 114, 182, 0.36),
+    0 0 0 1px rgba(255, 255, 255, 0.32),
+    0 10px 28px rgba(0, 0, 0, 0.5),
+    0 0 22px rgba(56, 189, 248, 0.22);
+}
+
+.liquid-prism-ring {
+  background: conic-gradient(
+    from 180deg at 50% 50%,
+    rgba(56, 189, 248, 0.65) 0deg,
+    rgba(255, 255, 255, 0.75) 65deg,
+    rgba(244, 114, 182, 0.55) 140deg,
+    rgba(251, 191, 36, 0.45) 210deg,
+    rgba(52, 211, 153, 0.5) 280deg,
+    rgba(56, 189, 248, 0.65) 360deg
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  padding: 1.5px;
+}
+
+.safe-top {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
+.safe-bottom-nav {
+  bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+.admin-card-bg {
+  background: #1A1A2E;
+  border: 1px solid #2A2A3E;
+}
+
+.br-input {
+  background: #1C1C1E;
+  border: 1px solid #3A3A3C;
+  color: #ffffff;
+  border-radius: 8px;
+}
+
+.br-input:focus {
+  outline: none;
+  border-color: #7AA2F7;
+}
+
+.br-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: rgba(255, 255, 255, 0.25);
+  height: 4px;
+  border-radius: 9999px;
+}
+
+.br-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #ffffff;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+.br-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: none;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes bellShake {
+  0%, 100% { transform: rotate(0deg); }
+  15% { transform: rotate(12deg); }
+  30% { transform: rotate(-12deg); }
+  45% { transform: rotate(12deg); }
+  60% { transform: rotate(-8deg); }
+  75% { transform: rotate(6deg); }
+}
+
+.animate-fade-slide-up {
+  animation: fadeSlideUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-bell-shake {
+  animation: bellShake 0.7s ease-in-out;
+}

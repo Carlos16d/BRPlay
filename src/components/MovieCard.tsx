@@ -1,0 +1,83 @@
+import React from 'react';
+import { Film } from 'lucide-react';
+import { Movie } from '../types/models';
+
+interface MovieCardProps {
+  movie: Movie;
+  onClick: (movie: Movie) => void;
+  className?: string;
+}
+
+interface BadgeItem {
+  text: string;
+  color: string;
+}
+
+function getMovieBadges(movie: Movie): BadgeItem[] {
+  const badges: BadgeItem[] = [];
+  const res = (movie.resolution || '').toUpperCase();
+
+  if (res === '4K' || res === 'UHD') badges.push({ text: '4K', color: '#E50914' });
+  else if (res === 'FULLHD' || res === 'FHD' || res === '1080P')
+    badges.push({ text: 'FHD', color: '#1b81e6' });
+  else if (res === 'HD' || res === '720P') badges.push({ text: 'HD', color: '#2b9d47' });
+  else if (movie.resolution) badges.push({ text: movie.resolution, color: '#2b9d47' });
+
+  if (movie.isDubbed) badges.push({ text: 'DUB', color: '#E67E22' });
+  if (movie.isSubtitled) badges.push({ text: 'LEG', color: '#8E44AD' });
+  if (movie.isNew) badges.push({ text: 'NOVO', color: '#E50914' });
+  if (movie.hasNewEpisodes) badges.push({ text: 'EP NOVO', color: '#E50914' });
+  if (movie.dubbingAdded) badges.push({ text: 'DUB+', color: '#E67E22' });
+
+  return badges;
+}
+
+export const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, className = '' }) => {
+  const [imgError, setImgError] = React.useState(false);
+  const badges = getMovieBadges(movie);
+
+  return (
+    <button
+      type="button"
+      onClick={() => onClick(movie)}
+      className={`group relative w-[124px] sm:w-[144px] lg:w-[164px] shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-md overflow-hidden bg-[#1A1A2E] transition-transform duration-200 hover:scale-[1.03] active:scale-[0.98] ${className}`}
+    >
+      <div className="relative aspect-[2/3] w-full bg-[#1A1A2E] overflow-hidden">
+        {movie.imageUrl && !imgError ? (
+          <img
+            src={movie.imageUrl}
+            alt={movie.title}
+            referrerPolicy="no-referrer"
+            onError={() => setImgError(true)}
+            className="w-full h-full object-cover"
+            loading="lazy"
+          />
+        ) : (
+          <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-gradient-to-b from-[#1A1A2E] to-[#0F111A]">
+            <Film className="w-7 h-7 text-[#565F89] mb-2" />
+            <span className="text-xs font-semibold text-white/85 line-clamp-3">
+              {movie.title}
+            </span>
+          </div>
+        )}
+
+        <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/85 via-black/40 to-transparent pointer-events-none" />
+
+        {badges.length > 0 && (
+          <div className="absolute bottom-1.5 left-1.5 right-1.5 flex flex-wrap gap-1">
+            {badges.slice(0, 4).map((b, i) => (
+              <span
+                key={`${b.text}-${i}`}
+                style={{ backgroundColor: b.color }}
+                className="px-1.5 py-0.5 rounded-[3px] text-[9px] font-bold leading-none text-white tracking-tight"
+              >
+                {b.text}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="sr-only">{movie.title}</div>
+    </button>
+  );
+};

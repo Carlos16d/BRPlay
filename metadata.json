@@ -1,0 +1,5 @@
+{
+  "name": "BRPlay",
+  "description": "Plataforma de streaming BRPlay com perfis personalizados, catálogo gerenciável, novidades, busca, player avançado com legendas customizáveis e painel admin.",
+  "requestFramePermissions": []
+}
