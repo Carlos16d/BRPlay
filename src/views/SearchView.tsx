@@ -43,7 +43,7 @@ export const SearchView: React.FC<SearchViewProps> = ({ appData, onSelectMovie }
   };
 
   return (
-    <div className="min-h-screen bg-[#121420] safe-top pt-6 pb-28">
+    <div className="min-h-screen bg-black safe-top pt-6 pb-28">
       <div className="max-w-5xl mx-auto px-4 sm:px-6">
         <form onSubmit={handleSubmit} className="flex items-center gap-2.5 mb-6">
           <div className="flex-1 h-12 px-4 rounded-full liquid-glass-pill flex items-center gap-2.5">

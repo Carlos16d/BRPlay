@@ -1,5 +1,5 @@
 import React from 'react';
-import { Settings, ShieldCheck, Users, LogOut, X, Layers } from 'lucide-react';
+import { Settings, ShieldCheck, Users, LogOut, X, Layers, Square } from 'lucide-react';
 import { AppData, Movie, UserProfile } from '../types/models';
 import { ProfileAvatarView } from '../components/ProfileAvatarView';
 import { MovieCard } from '../components/MovieCard';
@@ -50,7 +50,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   }, [appData]);
 
   return (
-    <div className="min-h-screen bg-[#121420] safe-top pt-6 pb-28">
+    <div className="min-h-screen bg-black safe-top pt-6 pb-28">
       <div className="max-w-6xl mx-auto px-4 sm:px-6">
         {/* Cabeçalho do perfil */}
         <div className="flex items-center gap-4 py-4">
@@ -143,23 +143,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </section>
       </div>
 
-      {/* Opções do Perfil (Liquid Glass sheet + controle de opacidade) */}
+      {/* Opções do Perfil — Liquid Glass Sheet fiel ao iOS */}
       {optionsOpen && (
         <div
-          className="fixed inset-0 z-[70] bg-black/55 backdrop-blur-md flex items-center justify-center p-4"
+          className="fixed inset-0 z-[70] bg-black/50 backdrop-blur-md flex items-center justify-center p-4"
           onClick={() => setOptionsOpen(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm liquid-glass-sheet rounded-3xl p-5 space-y-2.5 animate-fade-slide-up"
+            className="w-full max-w-sm liquid-glass-sheet rounded-[28px] p-5 space-y-2.5 animate-sheet-enter"
           >
             <div className="flex items-center justify-between mb-1">
-              <h2 className="text-base font-bold text-white">Opções do Perfil</h2>
+              <h2 className="text-base font-bold text-white tracking-tight">Opções do Perfil</h2>
               <button
                 type="button"
                 onClick={() => setOptionsOpen(false)}
                 aria-label="Fechar"
-                className="w-8 h-8 rounded-full liquid-glass-pill flex items-center justify-center text-white/80 hover:text-white transition-colors"
+                className="w-8 h-8 rounded-full liquid-glass-pill flex items-center justify-center text-white/85 hover:text-white active:scale-95 transition-all"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -171,9 +171,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 setOptionsOpen(false);
                 onOpenAdmin();
               }}
-              className="w-full min-h-[48px] px-4 rounded-2xl liquid-glass-pill hover:bg-white/15 text-white text-sm font-medium flex items-center gap-3 text-left transition-colors"
+              className="w-full min-h-[48px] px-4 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] active:scale-[0.98] border border-white/10 text-white text-sm font-medium flex items-center gap-3 text-left transition-all"
             >
-              <ShieldCheck className="w-4 h-4 text-[#7AA2F7]" />
+              <ShieldCheck className="w-[18px] h-[18px] text-[#2997FF]" />
               Painel Admin
             </button>
 
@@ -183,20 +183,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 setOptionsOpen(false);
                 onManageProfiles();
               }}
-              className="w-full min-h-[48px] px-4 rounded-2xl liquid-glass-pill hover:bg-white/15 text-white text-sm font-medium flex items-center gap-3 text-left transition-colors"
+              className="w-full min-h-[48px] px-4 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] active:scale-[0.98] border border-white/10 text-white text-sm font-medium flex items-center gap-3 text-left transition-all"
             >
-              <Users className="w-4 h-4 text-[#7AA2F7]" />
+              <Users className="w-[18px] h-[18px] text-[#2997FF]" />
               Gerenciar Perfis
             </button>
 
-            {/* Controle de transparência estilo iOS Liquid Glass */}
-            <div className="pt-2 pb-1 px-3.5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-2">
-              <div className="flex items-center justify-between text-xs font-semibold text-white/90">
-                <span className="flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5 text-[#5AC8FA]" />
-                  Liquid Glass
-                </span>
-                <span className="tabular-nums text-[#B0B0B0]">
+            {/* Slider Liquid Glass estilo iOS 26 (track visível + preenchimento azul + thumb pílula branco) */}
+            <div className="pt-2.5 pb-2 px-3.5 rounded-2xl bg-[#1C1C1E]/90 border border-white/10 space-y-2.5">
+              <div className="flex items-center justify-between text-xs font-semibold text-white">
+                <span>Liquid Glass</span>
+                <span className="tabular-nums text-[#8E8E93]">
                   {glassOpacity < 35
                     ? 'Transparente'
                     : glassOpacity > 70
@@ -204,21 +201,39 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     : 'Equilibrado'}
                 </span>
               </div>
-              <div className="flex items-center gap-2.5">
-                <span className="text-[10px] text-[#8E8E93] shrink-0">Claro</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={glassOpacity}
-                  onChange={(e) => onChangeGlassOpacity(Number(e.target.value))}
-                  aria-label="Opacidade do Liquid Glass"
-                  className="br-range flex-1 accent-[#5AC8FA]"
-                />
-                <span className="text-[10px] text-[#8E8E93] shrink-0">Opaco</span>
+
+              <div className="relative flex items-center gap-3">
+                <Layers className="w-4 h-4 text-[#8E8E93] shrink-0" />
+                <div className="relative flex-1 h-7 flex items-center">
+                  {/* Track base */}
+                  <div className="w-full h-[5px] rounded-full bg-white/20 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#0A84FF]"
+                      style={{ width: `${glassOpacity}%` }}
+                    />
+                  </div>
+                  {/* White pill thumb */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-8 h-5 rounded-full bg-white shadow-[0_2px_10px_rgba(0,0,0,0.5)] transition-transform duration-75"
+                    style={{ left: `${glassOpacity}%` }}
+                  />
+                  {/* Accessible invisible input over custom track */}
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={glassOpacity}
+                    onChange={(e) => onChangeGlassOpacity(Number(e.target.value))}
+                    aria-label="Opacidade do Liquid Glass"
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                  />
+                </div>
+                <Square className="w-4 h-4 text-white/80 fill-white/60 shrink-0" />
               </div>
-              <p className="text-[10px] leading-snug text-[#8E8E93]">
-                Transparente permite ver o conteúdo por trás; Opaco aumenta o contraste.
+
+              <p className="text-[11px] leading-snug text-[#8E8E93]">
+                Transparente permite ver o que está por trás, enquanto Opaco adiciona contraste ao conteúdo e aos controles.
               </p>
             </div>
 
@@ -228,9 +243,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 setOptionsOpen(false);
                 onLogout();
               }}
-              className="w-full min-h-[48px] px-4 rounded-2xl bg-[#E50914]/20 hover:bg-[#E50914]/30 border border-[#E50914]/35 text-[#ff6b72] text-sm font-semibold flex items-center gap-3 text-left transition-colors"
+              className="w-full min-h-[48px] px-4 rounded-2xl bg-[#FF3B30]/15 hover:bg-[#FF3B30]/25 active:scale-[0.98] border border-[#FF3B30]/30 text-[#FF453A] text-sm font-semibold flex items-center gap-3 text-left transition-all"
             >
-              <LogOut className="w-4 h-4" />
+              <LogOut className="w-[18px] h-[18px]" />
               Sair
             </button>
           </div>

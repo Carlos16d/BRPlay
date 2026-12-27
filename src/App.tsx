@@ -280,7 +280,7 @@ export default function App() {
   const activeProfileForNav = currentProfile ?? profiles[0];
 
   return (
-    <div className="min-h-screen w-full bg-[#121420] text-white font-sans antialiased">
+    <div className="min-h-screen w-full bg-black text-white font-sans antialiased">
       {screen === 'login' && (
         <LoginView onLoginSuccess={handleLoginSuccess} showToast={showToast} />
       )}
@@ -325,49 +325,51 @@ export default function App() {
 
       {screen === 'main' && activeProfileForNav && (
         <div className="relative min-h-screen w-full pb-24">
-          {activeTab === 'home' && (
-            <HomeView
-              appData={appData}
-              myListTitles={myListTitles}
-              onSelectMovie={setSelectedMovie}
-              onPlayUrl={handlePlayUrl}
-              onToggleBannerList={handleToggleBannerList}
-              bannerInList={bannerInList}
-              onOpenAdmin={handleOpenAdmin}
-              showToast={showToast}
-            />
-          )}
+          <div key={activeTab} className="animate-tab-enter">
+            {activeTab === 'home' && (
+              <HomeView
+                appData={appData}
+                myListTitles={myListTitles}
+                onSelectMovie={setSelectedMovie}
+                onPlayUrl={handlePlayUrl}
+                onToggleBannerList={handleToggleBannerList}
+                bannerInList={bannerInList}
+                onOpenAdmin={handleOpenAdmin}
+                showToast={showToast}
+              />
+            )}
 
-          {activeTab === 'news' && (
-            <NewsView
-              appData={appData}
-              reminders={reminders}
-              myListTitles={myListTitles}
-              onToggleReminder={handleToggleReminder}
-              onToggleMyList={handleToggleMyList}
-              onPlayMovie={handlePlayMovie}
-              onGoSearch={() => setActiveTab('search')}
-              showToast={showToast}
-            />
-          )}
+            {activeTab === 'news' && (
+              <NewsView
+                appData={appData}
+                reminders={reminders}
+                myListTitles={myListTitles}
+                onToggleReminder={handleToggleReminder}
+                onToggleMyList={handleToggleMyList}
+                onPlayMovie={handlePlayMovie}
+                onGoSearch={() => setActiveTab('search')}
+                showToast={showToast}
+              />
+            )}
 
-          {activeTab === 'search' && (
-            <SearchView appData={appData} onSelectMovie={setSelectedMovie} />
-          )}
+            {activeTab === 'search' && (
+              <SearchView appData={appData} onSelectMovie={setSelectedMovie} />
+            )}
 
-          {activeTab === 'profile' && (
-            <ProfileView
-              profile={activeProfileForNav}
-              appData={appData}
-              myList={myList}
-              glassOpacity={glassOpacity}
-              onChangeGlassOpacity={handleChangeGlassOpacity}
-              onPlayMovie={handlePlayMovie}
-              onOpenAdmin={handleOpenAdmin}
-              onManageProfiles={() => setScreen('profiles')}
-              onLogout={handleLogout}
-            />
-          )}
+            {activeTab === 'profile' && (
+              <ProfileView
+                profile={activeProfileForNav}
+                appData={appData}
+                myList={myList}
+                glassOpacity={glassOpacity}
+                onChangeGlassOpacity={handleChangeGlassOpacity}
+                onPlayMovie={handlePlayMovie}
+                onOpenAdmin={handleOpenAdmin}
+                onManageProfiles={() => setScreen('profiles')}
+                onLogout={handleLogout}
+              />
+            )}
+          </div>
 
           {/* Barra inferior interativa estilo iOS 26 Liquid Glass */}
           <LiquidGlassNavBar

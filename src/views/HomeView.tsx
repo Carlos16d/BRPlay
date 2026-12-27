@@ -113,7 +113,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     Boolean(banner.imageUrl) || Boolean(banner.title) || Boolean(banner.subtitle);
 
   return (
-    <div className="min-h-screen bg-[#121420] pb-28">
+    <div className="min-h-screen bg-black pb-28">
       {/* Barra superior auto-retrátil */}
       <header
         className={`fixed top-0 inset-x-0 z-30 transition-transform duration-300 ${
@@ -121,7 +121,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         }`}
         style={{
           background:
-            'linear-gradient(180deg, rgba(18,20,32,0.92) 0%, rgba(18,20,32,0.55) 70%, rgba(18,20,32,0) 100%)',
+            'linear-gradient(180deg, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.5) 68%, rgba(0,0,0,0) 100%)',
         }}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 safe-top pb-2.5">
@@ -227,7 +227,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <main className="max-w-7xl mx-auto pt-28 sm:pt-32 px-4 sm:px-6 space-y-6">
         {/* Banner principal (compacto quando vazio — corrige bloco gigante) */}
         {hasBannerContent ? (
-          <section className="relative w-full h-[380px] sm:h-[440px] lg:h-[480px] rounded-3xl overflow-hidden bg-[#1A1A2E] border border-white/15 shadow-2xl animate-fade-slide-up">
+          <section className="relative w-full h-[380px] sm:h-[440px] lg:h-[480px] rounded-3xl overflow-hidden bg-[#1C1C1E] border border-white/12 shadow-2xl animate-fade-slide-up">
             {banner.imageUrl && (
               <img
                 src={banner.imageUrl}
@@ -291,14 +291,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
           activeTab === 'home' && (
             <section className="liquid-glass-pill rounded-3xl px-5 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 animate-fade-slide-up">
               <div className="flex items-center gap-3.5 text-center sm:text-left">
-                <div className="w-11 h-11 rounded-2xl bg-[#E50914]/15 border border-[#E50914]/30 flex items-center justify-center shrink-0">
-                  <Film className="w-5 h-5 text-[#FF454F]" />
+                <div className="w-11 h-11 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0">
+                  <Film className="w-5 h-5 text-white" />
                 </div>
                 <div>
                   <p className="text-sm sm:text-base font-bold text-white">
                     Nenhum banner em destaque
                   </p>
-                  <p className="text-xs text-[#B0B0B0]">
+                  <p className="text-xs text-[#8E8E93]">
                     Configure o destaque e os carrosséis no Painel Admin.
                   </p>
                 </div>
@@ -306,7 +306,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenAdmin}
-                className="h-10 px-5 rounded-full bg-[#E50914] hover:bg-[#c80812] text-xs sm:text-sm font-bold text-white whitespace-nowrap shrink-0 transition-colors"
+                className="h-10 px-5 rounded-full bg-white hover:bg-white/90 active:scale-95 text-xs sm:text-sm font-bold text-black whitespace-nowrap shrink-0 transition-all"
               >
                 Abrir Painel Admin
               </button>
