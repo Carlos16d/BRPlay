@@ -40,21 +40,21 @@ export const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, className 
     <button
       type="button"
       onClick={() => onClick(movie)}
-      className={`group relative w-[124px] sm:w-[144px] lg:w-[164px] shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-md overflow-hidden bg-[#1A1A2E] transition-transform duration-200 hover:scale-[1.03] active:scale-[0.98] ${className}`}
+      className={`group relative w-[124px] sm:w-[144px] lg:w-[164px] shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-xl overflow-hidden bg-[#1C1C1E] transition-all duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] hover:scale-[1.04] active:scale-[0.94] animate-fade-slide-up ${className}`}
     >
-      <div className="relative aspect-[2/3] w-full bg-[#1A1A2E] overflow-hidden">
+      <div className="relative aspect-[2/3] w-full bg-[#1C1C1E] overflow-hidden">
         {movie.imageUrl && !imgError ? (
           <img
             src={movie.imageUrl}
             alt={movie.title}
             referrerPolicy="no-referrer"
             onError={() => setImgError(true)}
-            className="w-full h-full object-cover"
+            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
             loading="lazy"
           />
         ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-gradient-to-b from-[#1A1A2E] to-[#0F111A]">
-            <Film className="w-7 h-7 text-[#565F89] mb-2" />
+          <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center bg-gradient-to-b from-[#242426] to-[#121214]">
+            <Film className="w-7 h-7 text-[#636366] mb-2" />
             <span className="text-xs font-semibold text-white/85 line-clamp-3">
               {movie.title}
             </span>

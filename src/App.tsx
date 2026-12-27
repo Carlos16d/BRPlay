@@ -54,10 +54,10 @@ export default function App() {
     const ratio = glassOpacity / 100;
     const root = document.documentElement;
     root.style.setProperty('--glass-opacity', ratio.toFixed(2));
-    root.style.setProperty('--glass-bg-alpha', (0.14 + ratio * 0.72).toFixed(2));
-    root.style.setProperty('--glass-surface-alpha', (0.28 + ratio * 0.62).toFixed(2));
-    root.style.setProperty('--glass-blur', `${Math.round(14 + ratio * 18)}px`);
-    root.style.setProperty('--glass-rim-alpha', (0.42 - ratio * 0.2).toFixed(2));
+    root.style.setProperty('--glass-bg-alpha', (0.44 + ratio * 0.48).toFixed(2));
+    root.style.setProperty('--glass-surface-alpha', (0.58 + ratio * 0.36).toFixed(2));
+    root.style.setProperty('--glass-blur', `${Math.round(20 + ratio * 18)}px`);
+    root.style.setProperty('--glass-rim-alpha', (0.34 - ratio * 0.14).toFixed(2));
   }, [glassOpacity]);
 
   const [myList, setMyList] = React.useState<Movie[]>(() => {
