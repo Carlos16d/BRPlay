@@ -1,0 +1,15 @@
+name: Build Debug APK (teste, sem keystore)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  debug-apk:
+    uses: ./.github/workflows/release-apk.yml
+    with:
+      mode: debug
+      publish_release: false
+    secrets: inherit
