@@ -22,7 +22,17 @@ on:
         description: "Publicar o .apk em GitHub Releases"
         type: boolean
         default: true
-    secrets: inherit
+    secrets:
+      KEYSTORE_BASE64:
+        required: false
+      KEYSTORE_PASSWORD:
+        required: false
+      KEY_ALIAS:
+        required: false
+      KEY_PASSWORD:
+        required: false
+      VITE_TMDB_API_KEY:
+        required: false
 
 permissions:
   contents: write
@@ -34,6 +44,8 @@ env:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    env:
+      TMDB_KEY: ${{ secrets.VITE_TMDB_API_KEY }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -77,12 +89,9 @@ jobs:
           fi
           echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
           echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
-          # versionCode crescente em todas as execuções (tags e pushes), nunca baixa
           echo "code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Aviso se a chave TMDB não estiver configurada
-        env:
-          TMDB_KEY: ${{ secrets.VITE_TMDB_API_KEY }}
         if: ${{ env.TMDB_KEY == '' }}
         run: |
           echo "::warning::Secret VITE_TMDB_API_KEY ausente: a busca automática no TMDB ficará desativada neste APK. Cadastre o secret com a sua chave para ela funcionar."
