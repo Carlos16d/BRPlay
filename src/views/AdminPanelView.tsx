@@ -495,44 +495,47 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const selectedPageInfo = getSelectedPageCarousels();
 
   return (
-    <div className="min-h-screen bg-[#121420] pb-12">
-      {/* Barra superior */}
-      <header className="sticky top-0 z-30 h-14 px-4 bg-[#121420]/90 backdrop-blur-md border-b border-white/10 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label="Voltar"
-          className="w-10 h-10 rounded-full hover:bg-white/10 flex items-center justify-center text-white"
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </button>
-        <h1 className="text-lg font-bold text-white">Painel Admin</h1>
+    <div className="min-h-screen bg-black pb-16">
+      {/* Barra superior com safe-area real para nunca bater no relógio/notch */}
+      <header className="sticky top-0 z-30 safe-top bg-black/80 backdrop-blur-2xl border-b border-white/10">
+        <div className="h-14 px-3 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Voltar"
+            className="w-11 h-11 rounded-full liquid-glass-pill flex items-center justify-center text-white active:scale-95 transition-all"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <h1 className="text-xl font-bold text-white tracking-tight ml-1">Painel Admin</h1>
+        </div>
       </header>
 
-      <main className="max-w-2xl mx-auto px-4 pt-6">
-        <h2 className="text-2xl font-bold text-white">Painel Admin</h2>
-        <p className="text-sm text-[#8E8E93] mt-1 mb-6">
+      <main className="max-w-2xl mx-auto px-5 pt-6">
+        <h2 className="text-3xl font-bold text-white tracking-tight">Painel Admin</h2>
+        <p className="text-[15px] text-[#98989D] mt-1.5 mb-7">
           Gerencie todo o conteúdo do app
         </p>
 
         <div className="space-y-3">
-          {menuItems.map((item) => {
+          {menuItems.map((item, idx) => {
             const Icon = item.icon;
             return (
               <button
                 key={item.title}
                 type="button"
                 onClick={item.onClick}
-                className="w-full p-4 rounded-xl admin-card-bg hover:bg-[#24283B] flex items-center gap-3.5 text-left transition-colors"
+                className="w-full p-4 rounded-2xl admin-card-bg hover:bg-[#2C2C2E] active:scale-[0.98] flex items-center gap-4 text-left transition-all animate-fade-slide-up"
+                style={{ animationDelay: `${idx * 45}ms` }}
               >
-                <div className="w-11 h-11 rounded-lg bg-[#24283B] flex items-center justify-center shrink-0 text-[#7AA2F7]">
+                <div className="w-12 h-12 rounded-2xl bg-[#0A84FF]/15 border border-[#0A84FF]/25 flex items-center justify-center shrink-0 text-[#2997FF]">
                   <Icon className="w-5 h-5" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-base font-bold text-white truncate">{item.title}</p>
-                  <p className="text-xs text-[#8E8E93] truncate">{item.desc}</p>
+                  <p className="text-[17px] font-semibold text-white truncate">{item.title}</p>
+                  <p className="text-[14px] text-[#98989D] truncate mt-0.5">{item.desc}</p>
                 </div>
-                <ChevronRight className="w-5 h-5 text-[#8E8E93] shrink-0" />
+                <ChevronRight className="w-5 h-5 text-[#636366] shrink-0" />
               </button>
             );
           })}
@@ -542,7 +545,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       {/* Modal wrapper */}
       {modal && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
           onClick={() => {
             setModal(null);
             setMovieForm(null);
@@ -551,7 +554,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl max-h-[90vh] overflow-y-auto br-scrollbar bg-[#0F111A] border border-white/10 rounded-2xl p-6"
+            className="w-full max-w-xl max-h-[88vh] overflow-y-auto br-scrollbar liquid-glass-sheet rounded-[28px] p-6 animate-sheet-enter"
           >
             {/* Header do modal */}
             <div className="flex items-center justify-between mb-4">

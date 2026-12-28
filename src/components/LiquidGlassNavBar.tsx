@@ -9,12 +9,12 @@ interface LiquidGlassNavBarProps {
   activeTab: NavTab;
   onChangeTab: (tab: NavTab) => void;
   profile: UserProfile;
+  hidden?: boolean;
 }
 
-const TABS: Array<{ id: NavTab; label: string }> = [
+const MAIN_TABS: Array<{ id: Exclude<NavTab, 'search'>; label: string }> = [
   { id: 'home', label: 'Início' },
   { id: 'news', label: 'Novidades' },
-  { id: 'search', label: 'Buscar' },
   { id: 'profile', label: 'Perfil' },
 ];
 
@@ -22,24 +22,20 @@ export const LiquidGlassNavBar: React.FC<LiquidGlassNavBarProps> = ({
   activeTab,
   onChangeTab,
   profile,
+  hidden = false,
 }) => {
   const trackRef = React.useRef<HTMLDivElement | null>(null);
-  const activeIndex = Math.max(
-    0,
-    TABS.findIndex((t) => t.id === activeTab),
-  );
-
-  // Compact minimize on scroll down (exact iOS 26 behavior)
   const [compact, setCompact] = React.useState(false);
   const lastScrollRef = React.useRef(0);
 
+  // Smooth minimize on scroll down (exact iOS 26 Photos/Safari behavior)
   React.useEffect(() => {
     const onScroll = () => {
       const y = window.scrollY;
       const delta = y - lastScrollRef.current;
-      if (y > 90 && delta > 6) {
+      if (y > 80 && delta > 5) {
         setCompact(true);
-      } else if (y < 40 || delta < -6) {
+      } else if (y < 40 || delta < -5) {
         setCompact(false);
       }
       lastScrollRef.current = y;
@@ -48,15 +44,17 @@ export const LiquidGlassNavBar: React.FC<LiquidGlassNavBarProps> = ({
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  // Reset compact when switching tabs
   React.useEffect(() => {
     setCompact(false);
   }, [activeTab]);
 
-  // Real-time spring physics for sliding pill lens (ALWAYS behind icons!)
-  const posRef = React.useRef(activeIndex);
+  const isSearchActive = activeTab === 'search';
+  const mainActiveIdx = MAIN_TABS.findIndex((t) => t.id === activeTab);
+
+  // Real damped-spring physics for sliding glass pill inside the left capsule
+  const posRef = React.useRef(mainActiveIdx >= 0 ? mainActiveIdx : 0);
   const velRef = React.useRef(0);
-  const targetRef = React.useRef(activeIndex);
+  const targetRef = React.useRef(mainActiveIdx >= 0 ? mainActiveIdx : 0);
   const liftRef = React.useRef(0);
   const liftVelRef = React.useRef(0);
   const liftTargetRef = React.useRef(0);
@@ -67,10 +65,10 @@ export const LiquidGlassNavBar: React.FC<LiquidGlassNavBarProps> = ({
   const startXRef = React.useRef(0);
 
   const [spring, setSpring] = React.useState({
-    pos: activeIndex,
+    pos: mainActiveIdx >= 0 ? mainActiveIdx : 0,
     vel: 0,
     lift: 0,
-    hoveredIdx: activeIndex,
+    hoveredIdx: mainActiveIdx,
   });
 
   const startSpring = React.useCallback(() => {
@@ -82,12 +80,12 @@ export const LiquidGlassNavBar: React.FC<LiquidGlassNavBarProps> = ({
       lastTime = now;
 
       const stiffness = isDraggingRef.current ? 480 : 320;
-      const damping = isDraggingRef.current ? 30 : 22;
+      const damping = isDraggingRef.current ? 30 : 21;
       const acc = (targetRef.current - posRef.current) * stiffness - velRef.current * damping;
       velRef.current += acc * dt;
       posRef.current += velRef.current * dt;
 
-      const liftAcc = (liftTargetRef.current - liftRef.current) * 320 - liftVelRef.current * 22;
+      const liftAcc = (liftTargetRef.current - liftRef.current) * 320 - liftVelRef.current * 21;
       liftVelRef.current += liftAcc * dt;
       liftRef.current += liftVelRef.current * dt;
 
@@ -108,7 +106,7 @@ export const LiquidGlassNavBar: React.FC<LiquidGlassNavBarProps> = ({
       }
 
       const hoveredIdx = Math.min(
-        TABS.length - 1,
+        MAIN_TABS.length - 1,
         Math.max(0, Math.round(posRef.current)),
       );
 
@@ -130,7 +128,8 @@ export const LiquidGlassNavBar: React.FC<LiquidGlassNavBarProps> = ({
   }, []);
 
   React.useEffect(() => {
-    targetRef.current = activeIndex;
+    if (mainActiveIdx < 0) return;
+    targetRef.current = mainActiveIdx;
     if (!isDraggingRef.current) {
       liftTargetRef.current = 1;
       startSpring();
@@ -142,7 +141,7 @@ export const LiquidGlassNavBar: React.FC<LiquidGlassNavBarProps> = ({
       }, 190);
       return () => window.clearTimeout(t);
     }
-  }, [activeIndex, startSpring]);
+  }, [mainActiveIdx, startSpring]);
 
   React.useEffect(() => {
     return () => {
@@ -152,10 +151,10 @@ export const LiquidGlassNavBar: React.FC<LiquidGlassNavBarProps> = ({
 
   const getRatioFromX = (clientX: number) => {
     const el = trackRef.current;
-    if (!el) return activeIndex;
+    if (!el) return 0;
     const rect = el.getBoundingClientRect();
     const raw = (clientX - rect.left) / Math.max(1, rect.width);
-    return Math.min(TABS.length - 1, Math.max(0, raw * TABS.length - 0.5));
+    return Math.min(MAIN_TABS.length - 1, Math.max(0, raw * MAIN_TABS.length - 0.5));
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -185,7 +184,7 @@ export const LiquidGlassNavBar: React.FC<LiquidGlassNavBarProps> = ({
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
     const idx = Math.min(
-      TABS.length - 1,
+      MAIN_TABS.length - 1,
       Math.max(0, Math.round(getRatioFromX(e.clientX))),
     );
     pointerIdRef.current = null;
@@ -194,119 +193,110 @@ export const LiquidGlassNavBar: React.FC<LiquidGlassNavBarProps> = ({
     liftTargetRef.current = 0;
     startSpring();
 
-    const nextTab = TABS[idx].id;
+    const nextTab = MAIN_TABS[idx].id;
     if (nextTab !== activeTab) {
       onChangeTab(nextTab);
     }
   };
 
-  const count = TABS.length;
+  const count = MAIN_TABS.length;
   const tabPct = 100 / count;
   const speed = Math.min(1, Math.abs(spring.vel) / 9);
   const lift = Math.max(0, spring.lift);
 
-  const lensScaleX = 1 + lift * 0.08 + speed * 0.14;
-  const lensScaleY = 1 + lift * 0.14 - speed * 0.04;
-
   return (
     <nav
       aria-label="Navegação principal"
-      className="fixed left-1/2 -translate-x-1/2 z-40 select-none touch-none transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+      className={`fixed left-1/2 -translate-x-1/2 z-40 flex items-center justify-center gap-3 select-none touch-none transition-all duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        hidden ? 'opacity-0 translate-y-12 pointer-events-none' : 'opacity-100 translate-y-0'
+      }`}
       style={{
-        bottom: 'max(0.65rem, env(safe-area-inset-bottom))',
-        width: compact ? 'min(calc(100% - 110px), 232px)' : 'min(calc(100% - 48px), 336px)',
+        bottom: 'max(1rem, env(safe-area-inset-bottom))',
+        width: compact ? 'min(calc(100% - 88px), 270px)' : 'min(calc(100% - 28px), 368px)',
       }}
     >
+      {/* Left main capsule — exact iOS 26 Photos / App Store Liquid Glass pill */}
       <div
         ref={trackRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}
         onPointerCancel={handlePointerEnd}
-        className="relative rounded-full cursor-grab active:cursor-grabbing transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] liquid-glass-bar"
-        style={{
-          padding: compact ? '3px' : '4px',
-        }}
+        className="relative flex-1 rounded-full liquid-glass-bar cursor-grab active:cursor-grabbing transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+        style={{ padding: compact ? '3px' : '5px' }}
       >
-        {/* Sliding glass pill — ALWAYS strictly behind icons (z-0) so icons are never obscured */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute rounded-full will-change-transform z-0"
-          style={{
-            top: compact ? '3px' : '4px',
-            bottom: compact ? '3px' : '4px',
-            width: `calc(${tabPct}% - 2px)`,
-            left: `calc(${spring.pos * tabPct}% + 1px)`,
-            transform: `scaleX(${lensScaleX.toFixed(3)}) scaleY(${lensScaleY.toFixed(3)})`,
-            background:
-              lift > 0.15
-                ? `linear-gradient(180deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.12) 100%)`
-                : `linear-gradient(180deg, rgba(255,255,255,0.19) 0%, rgba(255,255,255,0.09) 100%)`,
-            boxShadow:
-              lift > 0.15
-                ? `inset 0 1px 0.5px rgba(255,255,255,0.65),
-                   inset 0 -1px 1px rgba(255,255,255,0.18),
-                   inset ${(-2.5 * Math.sign(spring.vel || 1)).toFixed(1)}px 0 8px rgba(10,132,255,0.42),
-                   0 0 0 0.75px rgba(255,255,255,0.32),
-                   0 6px 18px rgba(0,0,0,0.45)`
-                : `inset 0 0.75px 0 rgba(255,255,255,0.34),
-                   0 0 0 0.5px rgba(255,255,255,0.14)`,
-          }}
-        >
-          {/* Crisp top curved specular highlight */}
-          <div className="absolute inset-x-2.5 top-[1px] h-[38%] rounded-full bg-gradient-to-b from-white/35 to-transparent" />
-        </div>
+        {/* Sliding glass indicator pill strictly behind icons (z-0) */}
+        {!isSearchActive && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute rounded-full will-change-transform z-0"
+            style={{
+              top: compact ? '3px' : '5px',
+              bottom: compact ? '3px' : '5px',
+              width: `calc(${tabPct}% - 2px)`,
+              left: `calc(${spring.pos * tabPct}% + 1px)`,
+              transform: `scaleX(${(1 + lift * 0.08 + speed * 0.14).toFixed(3)}) scaleY(${(
+                1 + lift * 0.12 - speed * 0.04
+              ).toFixed(3)})`,
+              background:
+                lift > 0.15
+                  ? 'linear-gradient(180deg, rgba(255,255,255,0.32) 0%, rgba(255,255,255,0.14) 100%)'
+                  : 'linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.10) 100%)',
+              boxShadow:
+                lift > 0.15
+                  ? `inset 0 1px 0.75px rgba(255,255,255,0.72),
+                     inset 0 -1px 1px rgba(255,255,255,0.2),
+                     inset ${(-2.5 * Math.sign(spring.vel || 1)).toFixed(1)}px 0 9px rgba(10,132,255,0.45),
+                     0 0 0 0.75px rgba(255,255,255,0.34),
+                     0 6px 18px rgba(0,0,0,0.45)`
+                  : 'inset 0 0.75px 0 rgba(255,255,255,0.38), 0 0 0 0.5px rgba(255,255,255,0.14)',
+            }}
+          >
+            <div className="absolute inset-x-3 top-[1px] h-[38%] rounded-full bg-gradient-to-b from-white/38 to-transparent" />
+          </div>
+        )}
 
-        {/* Crisp icons & labels strictly above the lens (z-10) */}
-        <div className="relative z-10 grid grid-cols-4 items-center">
-          {TABS.map((tab, idx) => {
-            const isFocused = idx === spring.hoveredIdx;
-            const colorClass = isFocused ? 'text-[#2997FF]' : 'text-white/85';
+        {/* Large crisp readable icons & labels strictly above the lens (z-10) */}
+        <div className="relative z-10 grid grid-cols-3 items-center">
+          {MAIN_TABS.map((tab, idx) => {
+            const isFocused = !isSearchActive && idx === spring.hoveredIdx;
+            const colorClass = isFocused ? 'text-[#2997FF]' : 'text-white/90';
             const dist = Math.abs(spring.pos - idx);
-            const iconScale = 1 + Math.max(0, 1 - dist * 1.4) * (0.04 + lift * 0.12);
+            const iconScale =
+              !isSearchActive ? 1 + Math.max(0, 1 - dist * 1.4) * (0.04 + lift * 0.12) : 1;
 
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => {
-                  if (compact) {
-                    setCompact(false);
-                  }
+                  if (compact) setCompact(false);
                   if (!dragMovedRef.current && tab.id !== activeTab) {
                     onChangeTab(tab.id);
                   }
                 }}
                 aria-label={tab.label}
-                aria-current={idx === activeIndex ? 'page' : undefined}
+                aria-current={tab.id === activeTab ? 'page' : undefined}
                 className="flex flex-col items-center justify-center rounded-full focus-visible:outline-none transition-all duration-300"
-                style={{
-                  height: compact ? '38px' : '46px',
-                }}
+                style={{ height: compact ? '42px' : '54px' }}
               >
                 <div
                   className="flex flex-col items-center justify-center will-change-transform"
                   style={{
                     transform: `scale(${iconScale.toFixed(3)})`,
-                    gap: compact ? '0px' : '2px',
+                    gap: compact ? '0px' : '3px',
                   }}
                 >
                   {tab.id === 'home' && (
                     <Home
-                      className={`w-[19px] h-[19px] transition-colors duration-150 ${colorClass}`}
-                      strokeWidth={isFocused ? 2.4 : 1.9}
+                      className={`w-[22px] h-[22px] transition-colors duration-150 ${colorClass}`}
+                      strokeWidth={isFocused ? 2.4 : 1.95}
                     />
                   )}
                   {tab.id === 'news' && (
                     <Flame
-                      className={`w-[19px] h-[19px] transition-colors duration-150 ${colorClass}`}
-                      strokeWidth={isFocused ? 2.4 : 1.9}
-                    />
-                  )}
-                  {tab.id === 'search' && (
-                    <Search
-                      className={`w-[19px] h-[19px] transition-colors duration-150 ${colorClass}`}
-                      strokeWidth={isFocused ? 2.4 : 1.9}
+                      className={`w-[22px] h-[22px] transition-colors duration-150 ${colorClass}`}
+                      strokeWidth={isFocused ? 2.4 : 1.95}
                     />
                   )}
                   {tab.id === 'profile' && (
@@ -314,15 +304,15 @@ export const LiquidGlassNavBar: React.FC<LiquidGlassNavBarProps> = ({
                       avatar={profile.avatarEmoji}
                       colorIndex={profile.colorIndex}
                       name={profile.name}
-                      size={19}
+                      size={22}
                       rounded="rounded-full"
                       borderWhite={isFocused}
                     />
                   )}
                   <span
-                    className={`text-[9.5px] font-semibold tracking-tight leading-none overflow-hidden transition-all duration-250 ${colorClass}`}
+                    className={`text-[11px] font-semibold tracking-tight leading-none overflow-hidden transition-all duration-250 ${colorClass}`}
                     style={{
-                      maxHeight: compact ? '0px' : '12px',
+                      maxHeight: compact ? '0px' : '14px',
                       opacity: compact ? 0 : 1,
                       transform: compact ? 'translateY(3px)' : 'translateY(0)',
                     }}
@@ -335,6 +325,34 @@ export const LiquidGlassNavBar: React.FC<LiquidGlassNavBarProps> = ({
           })}
         </div>
       </div>
+
+      {/* Separate circular Liquid Glass Search button (exact iOS 26 Photos layout) */}
+      <button
+        type="button"
+        onClick={() => {
+          if (compact) setCompact(false);
+          onChangeTab('search');
+        }}
+        aria-label="Buscar"
+        aria-current={isSearchActive ? 'page' : undefined}
+        className={`rounded-full liquid-glass-bar flex items-center justify-center shrink-0 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-90 ${
+          isSearchActive
+            ? 'text-[#2997FF] ring-1 ring-white/40'
+            : 'text-white/95 hover:text-white'
+        }`}
+        style={{
+          width: compact ? '48px' : '64px',
+          height: compact ? '48px' : '64px',
+          boxShadow: isSearchActive
+            ? 'inset 0 1px 0.75px rgba(255,255,255,0.65), inset 0 0 18px rgba(10,132,255,0.28), 0 14px 36px rgba(0,0,0,0.75)'
+            : undefined,
+        }}
+      >
+        <Search
+          className={compact ? 'w-[21px] h-[21px]' : 'w-[24px] h-[24px]'}
+          strokeWidth={isSearchActive ? 2.5 : 2.1}
+        />
+      </button>
     </nav>
   );
 };

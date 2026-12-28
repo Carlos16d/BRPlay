@@ -11,6 +11,7 @@ interface HomeViewProps {
   onToggleBannerList: () => void;
   bannerInList: boolean;
   onOpenAdmin: () => void;
+  onCategoriesOpenChange?: (open: boolean) => void;
   showToast: (msg: string) => void;
 }
 
@@ -21,27 +22,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onToggleBannerList,
   bannerInList,
   onOpenAdmin,
+  onCategoriesOpenChange,
   showToast,
 }) => {
   const [activeTab, setActiveTab] = React.useState<'home' | 'series' | 'movies' | 'category'>('home');
   const [activeCategory, setActiveCategory] = React.useState('');
   const [categoriesOpen, setCategoriesOpen] = React.useState(false);
-  const [headerHidden, setHeaderHidden] = React.useState(false);
-  const lastScrollRef = React.useRef(0);
 
   React.useEffect(() => {
-    const onScroll = () => {
-      const y = window.scrollY;
-      if (y > 150 && y > lastScrollRef.current) {
-        setHeaderHidden(true);
-      } else if (y < 150 || y < lastScrollRef.current) {
-        setHeaderHidden(false);
-      }
-      lastScrollRef.current = y;
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+    onCategoriesOpenChange?.(categoriesOpen);
+    return () => onCategoriesOpenChange?.(false);
+  }, [categoriesOpen, onCategoriesOpenChange]);
+
+
 
   const allCategories = React.useMemo(() => {
     const customPages = appData.pages
@@ -113,23 +106,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
     Boolean(banner.imageUrl) || Boolean(banner.title) || Boolean(banner.subtitle);
 
   return (
-    <div className="min-h-screen bg-black pb-28">
-      {/* Barra superior auto-retrátil */}
-      <header
-        className={`fixed top-0 inset-x-0 z-30 transition-transform duration-300 ${
-          headerHidden ? '-translate-y-full' : 'translate-y-0'
-        }`}
-        style={{
-          background:
-            'linear-gradient(180deg, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.5) 68%, rgba(0,0,0,0) 100%)',
-        }}
-      >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 safe-top pb-2.5">
+    <div className="min-h-screen bg-black pb-32">
+      {/* Cabeçalho sticky em fluxo normal — nunca sobrepõe o banner ou a status bar */}
+      <header className="sticky top-0 z-30 bg-black/82 backdrop-blur-2xl border-b border-white/[0.06]">
+        <div className="max-w-7xl mx-auto px-5 safe-top pb-3">
           <div className="flex items-center justify-between gap-4">
             <button
               type="button"
               onClick={closeTabs}
-              className="text-xl font-bold text-[#E50914] tracking-[-0.04em] whitespace-nowrap shrink-0"
+              className="text-[28px] font-bold text-[#E50914] tracking-[-0.04em] whitespace-nowrap shrink-0 leading-none"
             >
               BRPlay
             </button>
@@ -138,20 +123,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
               type="button"
               onClick={() => showToast('Downloads em breve!')}
               aria-label="Downloads"
-              className="w-10 h-10 rounded-full liquid-glass-pill flex items-center justify-center text-white hover:bg-white/15 transition-colors"
+              className="w-11 h-11 rounded-full liquid-glass-pill flex items-center justify-center text-white active:scale-95 transition-all"
             >
-              <Download className="w-[18px] h-[18px]" />
+              <Download className="w-5 h-5" />
             </button>
           </div>
 
-          {/* Abas de filtro Liquid Glass */}
-          <div className="flex items-center gap-2 mt-2.5 overflow-x-auto no-scrollbar pb-1 pr-4">
+          {/* Abas de filtro maiores e bem visíveis */}
+          <div className="flex items-center gap-2.5 mt-3.5 overflow-x-auto no-scrollbar pb-0.5 pr-4">
             {activeTab !== 'home' && (
               <button
                 type="button"
                 onClick={closeTabs}
                 aria-label="Fechar filtro"
-                className="w-8 h-8 rounded-full liquid-glass-pill text-white flex items-center justify-center shrink-0 hover:bg-white/15 transition-colors"
+                className="w-10 h-10 rounded-full liquid-glass-pill text-white flex items-center justify-center shrink-0 active:scale-95 transition-all"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -163,10 +148,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 onClick={() =>
                   activeTab === 'series' ? closeTabs() : setActiveTab('series')
                 }
-                className={`h-8 px-4 rounded-full text-sm font-bold whitespace-nowrap shrink-0 transition-colors ${
+                className={`h-10 px-5 rounded-full text-[15px] font-semibold whitespace-nowrap shrink-0 active:scale-95 transition-all ${
                   activeTab === 'series'
-                    ? 'bg-white text-black'
-                    : 'border border-[#444444] text-[#8E8E93] hover:text-white hover:border-white/50'
+                    ? 'bg-white text-black shadow-lg'
+                    : 'liquid-glass-pill text-[#E5E5EA] hover:text-white'
                 }`}
               >
                 Séries
@@ -179,10 +164,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                 onClick={() =>
                   activeTab === 'movies' ? closeTabs() : setActiveTab('movies')
                 }
-                className={`h-8 px-4 rounded-full text-sm font-bold whitespace-nowrap shrink-0 transition-colors ${
+                className={`h-10 px-5 rounded-full text-[15px] font-semibold whitespace-nowrap shrink-0 active:scale-95 transition-all ${
                   activeTab === 'movies'
-                    ? 'bg-white text-black'
-                    : 'border border-[#444444] text-[#8E8E93] hover:text-white hover:border-white/50'
+                    ? 'bg-white text-black shadow-lg'
+                    : 'liquid-glass-pill text-[#E5E5EA] hover:text-white'
                 }`}
               >
                 Filmes
@@ -193,10 +178,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={() => setCategoriesOpen(true)}
-                className="h-8 px-4 rounded-full border border-[#444444] text-[#8E8E93] hover:text-white hover:border-white/50 text-sm font-bold whitespace-nowrap shrink-0 flex items-center gap-1 transition-colors"
+                className="h-10 px-5 rounded-full liquid-glass-pill text-[#E5E5EA] hover:text-white text-[15px] font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 active:scale-95 transition-all"
               >
                 Categorias
-                <ChevronDown className="w-3.5 h-3.5" />
+                <ChevronDown className="w-4 h-4" />
               </button>
             )}
 
@@ -204,7 +189,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={() => setCategoriesOpen(true)}
-                className="h-8 px-4 rounded-full bg-white text-black text-sm font-bold whitespace-nowrap shrink-0"
+                className="h-10 px-5 rounded-full bg-white text-black text-[15px] font-semibold whitespace-nowrap shrink-0"
               >
                 {activeCategory}
               </button>
@@ -214,17 +199,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={() => setCategoriesOpen(true)}
-                className="h-8 px-3.5 rounded-full border border-[#444444] text-[#8E8E93] hover:text-white text-xs font-bold whitespace-nowrap shrink-0 flex items-center gap-1 transition-colors"
+                className="h-10 px-4 rounded-full liquid-glass-pill text-[#E5E5EA] hover:text-white text-[14px] font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all"
               >
                 Todas As Categorias
-                <ChevronDown className="w-3 h-3" />
+                <ChevronDown className="w-4 h-4" />
               </button>
             )}
           </div>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto pt-28 sm:pt-32 px-4 sm:px-6 space-y-6">
+      <main className="max-w-7xl mx-auto pt-5 px-5 space-y-7">
         {/* Banner principal (compacto quando vazio — corrige bloco gigante) */}
         {hasBannerContent ? (
           <section className="relative w-full h-[380px] sm:h-[440px] lg:h-[480px] rounded-3xl overflow-hidden bg-[#1C1C1E] border border-white/12 shadow-2xl animate-fade-slide-up">
@@ -289,24 +274,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </section>
         ) : (
           activeTab === 'home' && (
-            <section className="liquid-glass-pill rounded-3xl px-5 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 animate-fade-slide-up">
-              <div className="flex items-center gap-3.5 text-center sm:text-left">
-                <div className="w-11 h-11 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0">
-                  <Film className="w-5 h-5 text-white" />
+            <section className="liquid-glass-pill rounded-[28px] px-6 py-7 flex flex-col sm:flex-row items-center justify-between gap-5 animate-sheet-enter">
+              <div className="flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
+                <div className="w-14 h-14 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0">
+                  <Film className="w-7 h-7 text-white" />
                 </div>
                 <div>
-                  <p className="text-sm sm:text-base font-bold text-white">
+                  <p className="text-xl font-bold text-white tracking-tight">
                     Nenhum banner em destaque
                   </p>
-                  <p className="text-xs text-[#8E8E93]">
-                    Configure o destaque e os carrosséis no Painel Admin.
+                  <p className="text-[15px] text-[#98989D] mt-1">
+                    Adicione filmes, séries ou configure o destaque no Painel Admin.
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={onOpenAdmin}
-                className="h-10 px-5 rounded-full bg-white hover:bg-white/90 active:scale-95 text-xs sm:text-sm font-bold text-black whitespace-nowrap shrink-0 transition-all"
+                className="h-12 px-7 rounded-full bg-white hover:bg-white/90 active:scale-95 text-[15px] font-bold text-black whitespace-nowrap shrink-0 transition-all shadow-lg"
               >
                 Abrir Painel Admin
               </button>
@@ -369,21 +354,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </section>
       </main>
 
-      {/* Overlay Categorias (z-[70] acima da barra inferior e sem sobreposição na status bar) */}
+      {/* Overlay Categorias (z-[90] com dock oculto — botão X sempre 100% visível!) */}
       {categoriesOpen && (
         <div
-          className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-2xl flex flex-col"
+          className="fixed inset-0 z-[90] bg-black/88 backdrop-blur-2xl flex flex-col animate-fade-slide-up"
           role="dialog"
           aria-modal="true"
           aria-label="Categorias"
         >
-          <div className="safe-top px-6 pb-4 pt-5 flex items-center justify-center shrink-0 border-b border-white/10">
-            <h2 className="text-xl font-bold text-white tracking-tight">Categorias</h2>
+          <div className="safe-top px-6 pb-4 flex items-center justify-center shrink-0 border-b border-white/10">
+            <h2 className="text-2xl font-bold text-white tracking-tight pt-2">Categorias</h2>
           </div>
 
           <div className="flex-1 overflow-y-auto px-6 py-5">
-            <div className="w-full max-w-md mx-auto grid grid-cols-1 gap-2.5 pb-6">
-              {allCategories.map((cat) => (
+            <div className="w-full max-w-md mx-auto grid grid-cols-1 gap-3 pb-6">
+              {allCategories.map((cat, idx) => (
                 <button
                   key={cat}
                   type="button"
@@ -392,7 +377,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     setActiveCategory(cat);
                     setActiveTab('category');
                   }}
-                  className="w-full h-12 px-5 rounded-2xl liquid-glass-pill hover:bg-white/15 text-white text-sm font-semibold text-center transition-all active:scale-[0.98]"
+                  style={{ animationDelay: `${Math.min(idx * 25, 250)}ms` }}
+                  className="w-full h-14 px-5 rounded-2xl liquid-glass-pill hover:bg-white/15 text-white text-[17px] font-semibold text-center transition-all active:scale-[0.97] animate-fade-slide-up"
                 >
                   {cat}
                 </button>
@@ -400,14 +386,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
           </div>
 
-          <div className="shrink-0 flex justify-center pt-3 pb-[max(1.75rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-black/90 via-black/70 to-transparent">
+          <div className="shrink-0 flex justify-center pt-3 pb-[max(2rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-black via-black/80 to-transparent">
             <button
               type="button"
               onClick={() => setCategoriesOpen(false)}
               aria-label="Fechar categorias"
-              className="w-14 h-14 rounded-full liquid-glass-bar text-white flex items-center justify-center shadow-2xl hover:scale-105 active:scale-95 transition-transform"
+              className="w-16 h-16 rounded-full bg-white text-black flex items-center justify-center shadow-[0_12px_36px_rgba(0,0,0,0.65)] hover:scale-105 active:scale-90 transition-transform"
             >
-              <X className="w-6 h-6" />
+              <X className="w-7 h-7" strokeWidth={2.5} />
             </button>
           </div>
         </div>

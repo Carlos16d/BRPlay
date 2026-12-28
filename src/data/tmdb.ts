@@ -148,7 +148,7 @@ export const TmdbService = {
     );
 
     for (const q of queries) {
-      if (results.length >= 40) break;
+      if (results.length >= 50) break;
       const encoded = encodeURIComponent(q);
       const urls: Array<{ url: string; fallback: 'movie' | 'tv'; multi: boolean }> = [
         {
@@ -167,7 +167,17 @@ export const TmdbService = {
           multi: false,
         },
         {
+          url: `${BASE_URL}/search/movie?api_key=${apiKey}&query=${encoded}&language=en-US&include_adult=false`,
+          fallback: 'movie',
+          multi: false,
+        },
+        {
           url: `${BASE_URL}/search/tv?api_key=${apiKey}&query=${encoded}&language=pt-BR&include_adult=false`,
+          fallback: 'tv',
+          multi: false,
+        },
+        {
+          url: `${BASE_URL}/search/tv?api_key=${apiKey}&query=${encoded}&language=en-US&include_adult=false`,
           fallback: 'tv',
           multi: false,
         },
@@ -215,6 +225,16 @@ export const TmdbService = {
       .filter((l) => Boolean(l.file_path))
       .sort((a, b) => (b.vote_average ?? 0) - (a.vote_average ?? 0))
       .map((l) => `${IMAGE_ORIG}${l.file_path}`);
+  },
+
+  async searchLogos(query: string): Promise<string[]> {
+    const { results } = await this.searchMulti(query);
+    if (results.length === 0) return [];
+    const topMatches = results.slice(0, 3);
+    const logoLists = await Promise.all(
+      topMatches.map((item) => this.getAllLogos(item.mediaType, item.id))
+    );
+    return Array.from(new Set(logoLists.flat()));
   },
 
   async getDetails(mediaType: 'movie' | 'tv', id: number): Promise<TmdbResult | null> {

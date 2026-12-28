@@ -35,33 +35,41 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess, showToast 
     setSubmitting(true);
     window.setTimeout(() => {
       onLoginSuccess();
-    }, 220);
+    }, 240);
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#121420] flex flex-col items-center justify-center p-8">
-      <div className="w-full max-w-sm flex flex-col items-center animate-fade-slide-up">
+    <div className="relative min-h-screen w-full bg-black flex flex-col items-center justify-center px-6 py-12 safe-top overflow-hidden">
+      {/* Subtle cinematic ambient red glow */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute top-[-10%] left-1/2 -translate-x-1/2 w-[520px] h-[520px] rounded-full opacity-25 blur-[110px]"
+        style={{ background: 'radial-gradient(circle, #E50914 0%, transparent 70%)' }}
+      />
+
+      <div className="relative z-10 w-full max-w-sm flex flex-col items-center animate-sheet-enter">
         <div
-          className="text-[84px] leading-none font-bold text-[#E50914] tracking-[-0.08em] mb-12 select-none"
+          className="text-[88px] leading-none font-bold text-[#E50914] tracking-[-0.08em] mb-3 select-none drop-shadow-[0_0_24px_rgba(229,9,20,0.45)]"
           aria-label="BRPlay"
         >
           N
         </div>
+        <p className="text-sm font-medium text-[#98989D] tracking-wide mb-10">
+          Entre para continuar assistindo
+        </p>
 
-        <form onSubmit={handleSubmit} className="w-full space-y-3" noValidate>
-          <div>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => {
-                setEmail(e.target.value);
-                if (error) setError('');
-              }}
-              placeholder="Email"
-              autoComplete="email"
-              className="w-full h-[52px] px-4 br-input text-white placeholder-[#8E8E93] text-[15px]"
-            />
-          </div>
+        <form onSubmit={handleSubmit} className="w-full space-y-3.5" noValidate>
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (error) setError('');
+            }}
+            placeholder="Email"
+            autoComplete="email"
+            className="w-full h-[56px] px-4 br-input text-white placeholder-[#8E8E93] text-[16px]"
+          />
 
           <div className="relative">
             <input
@@ -73,20 +81,20 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess, showToast 
               }}
               placeholder="Senha"
               autoComplete="current-password"
-              className="w-full h-[52px] pl-4 pr-12 br-input text-white placeholder-[#8E8E93] text-[15px]"
+              className="w-full h-[56px] pl-4 pr-14 br-input text-white placeholder-[#8E8E93] text-[16px]"
             />
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
               aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-              className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 flex items-center justify-center text-[#8E8E93] hover:text-white transition-colors"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full flex items-center justify-center text-[#98989D] hover:text-white transition-colors"
             >
               {showPassword ? <Eye className="w-5 h-5" /> : <EyeOff className="w-5 h-5" />}
             </button>
           </div>
 
           {error && (
-            <p className="text-xs font-medium text-[#E50914] px-1" role="alert">
+            <p className="text-sm font-medium text-[#FF453A] px-1" role="alert">
               {error}
             </p>
           )}
@@ -94,7 +102,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess, showToast 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full h-[52px] mt-2 rounded-lg bg-[#E50914] hover:bg-[#c80812] disabled:opacity-70 text-white font-bold text-base transition-colors"
+            className="w-full h-[56px] mt-3 rounded-2xl bg-[#E50914] hover:bg-[#d10812] active:scale-[0.98] disabled:opacity-70 text-white font-bold text-[17px] shadow-[0_8px_24px_rgba(229,9,20,0.35)] transition-all"
           >
             {submitting ? 'Entrando...' : 'Entrar'}
           </button>
@@ -103,7 +111,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess, showToast 
         <button
           type="button"
           onClick={() => showToast('Criação de conta em breve')}
-          className="mt-5 px-3 py-2 text-sm text-[#8E8E93] hover:text-white transition-colors"
+          className="mt-6 px-4 py-2 text-[15px] font-medium text-[#D1D1D6] hover:text-white transition-colors"
         >
           Criar Conta
         </button>
@@ -111,12 +119,12 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess, showToast 
         <button
           type="button"
           onClick={() => showToast('Recuperação de senha em breve')}
-          className="mt-1 px-3 py-2 text-sm text-[#8E8E93] hover:text-white transition-colors"
+          className="mt-1 px-4 py-2 text-[15px] text-[#98989D] hover:text-white transition-colors"
         >
           Esqueceu a senha?
         </button>
 
-        <p className="mt-10 text-xs text-[#565F89]">BRPlay v1.0</p>
+        <p className="mt-10 text-xs font-medium text-[#636366]">BRPlay v1.0</p>
       </div>
     </div>
   );

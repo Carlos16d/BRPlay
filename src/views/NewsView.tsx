@@ -117,7 +117,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
       {/* Cabeçalho + filtros fixos com safe-area e vidro */}
       <header className="sticky top-0 z-30 bg-black/75 backdrop-blur-2xl border-b border-white/10">
         <div className="max-w-4xl mx-auto px-5 safe-top pb-3 flex items-center justify-between gap-4">
-          <h1 className="text-[26px] font-bold text-white leading-tight tracking-tight">
+          <h1 className="text-[28px] font-bold text-white leading-tight tracking-tight">
             Novidades
           </h1>
           <div className="flex items-center gap-2">
@@ -148,7 +148,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
                 key={sec.id}
                 type="button"
                 onClick={() => scrollToSection(sec.id)}
-                className={`h-9 px-4 rounded-full text-xs sm:text-sm font-bold flex items-center gap-2 whitespace-nowrap shrink-0 transition-all ${
+                className={`h-10 px-4 rounded-full text-sm sm:text-[15px] font-bold flex items-center gap-2 whitespace-nowrap shrink-0 transition-all ${
                   active
                     ? 'bg-white text-black shadow-lg'
                     : 'liquid-glass-pill text-[#D1D1D6] hover:text-white hover:bg-white/15'
@@ -188,7 +188,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
               <h2 className="text-2xl font-bold text-white mb-5">{sec.sectionTitle}</h2>
 
               {movies.length === 0 ? (
-                <p className="text-sm text-[#8E8E93] py-6 border border-white/10 rounded-xl px-4 bg-[#121212]">
+                <p className="text-[15px] text-[#98989D] py-6 border border-white/10 rounded-2xl px-5 bg-[#121212] leading-relaxed">
                   Nenhum título em &ldquo;{sec.carouselName}&rdquo;. Adicione pelo Painel Admin selecionando Novidades → {sec.carouselName}.
                 </p>
               ) : (
@@ -246,7 +246,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
                             </p>
                           )}
 
-                          <p className="text-sm sm:text-base text-[#BFBFBF] mt-3 leading-relaxed">
+                          <p className="text-[15px] sm:text-base text-[#C7C7CC] mt-3 leading-relaxed">
                             {movie.description || 'Sem descrição disponível.'}
                           </p>
 
@@ -255,7 +255,7 @@ export const NewsView: React.FC<NewsViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleReminderClick(movie.title)}
-                                className="h-[44px] px-4 rounded-md bg-white hover:bg-white/90 text-black font-bold text-sm flex items-center gap-2 transition-colors"
+                                className="h-[48px] px-5 rounded-xl bg-white hover:bg-white/90 text-black font-bold text-[15px] flex items-center gap-2 transition-colors"
                               >
                                 {saved ? (
                                   <Check className="w-5 h-5" />
@@ -273,15 +273,15 @@ export const NewsView: React.FC<NewsViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => onPlayMovie(movie)}
-                                  className="flex-1 h-[44px] px-4 rounded-md bg-white hover:bg-white/90 text-black font-bold text-sm flex items-center justify-center gap-2 transition-colors"
+                                  className="flex-1 h-[48px] px-5 rounded-xl bg-white hover:bg-white/90 text-black font-bold text-[15px] flex items-center justify-center gap-2 transition-colors"
                                 >
-                                  <Play className="w-4 h-4 fill-black" />
+                                  <Play className="w-[18px] h-[18px] fill-black" />
                                   Assistir
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => onToggleMyList(movie)}
-                                  className={`flex-1 h-[44px] px-4 rounded-md font-bold text-sm flex items-center justify-center gap-2 transition-colors ${
+                                  className={`flex-1 h-[48px] px-5 rounded-xl font-bold text-[15px] flex items-center justify-center gap-2 transition-colors ${
                                     inList
                                       ? 'bg-[#1E3A2F] text-white'
                                       : 'bg-[#2D2D2D] hover:bg-[#3A3A3A] text-white'

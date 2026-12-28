@@ -45,9 +45,9 @@ export const SearchView: React.FC<SearchViewProps> = ({ appData, onSelectMovie }
   return (
     <div className="min-h-screen bg-black safe-top pt-6 pb-28">
       <div className="max-w-5xl mx-auto px-4 sm:px-6">
-        <form onSubmit={handleSubmit} className="flex items-center gap-2.5 mb-6">
-          <div className="flex-1 h-12 px-4 rounded-full liquid-glass-pill flex items-center gap-2.5">
-            <Search className="w-4 h-4 text-[#B0B0B0] shrink-0" />
+        <form onSubmit={handleSubmit} className="flex items-center gap-3 mb-6">
+          <div className="flex-1 h-[52px] px-4 rounded-full liquid-glass-pill flex items-center gap-3">
+            <Search className="w-5 h-5 text-[#B0B0B0] shrink-0" />
             <input
               type="search"
               value={query}
@@ -56,29 +56,29 @@ export const SearchView: React.FC<SearchViewProps> = ({ appData, onSelectMovie }
                 setSubmittedQuery(e.target.value);
               }}
               placeholder="Buscar filmes e séries..."
-              className="flex-1 h-full bg-transparent text-white text-sm sm:text-base placeholder-[#8E8E93] focus:outline-none"
+              className="flex-1 h-full bg-transparent text-white text-base placeholder-[#98989D] focus:outline-none"
             />
           </div>
           <button
             type="submit"
             aria-label="Buscar"
-            className="w-12 h-12 rounded-full liquid-glass-bar hover:bg-white/15 text-white flex items-center justify-center transition-colors shrink-0"
+            className="w-[52px] h-[52px] rounded-full liquid-glass-bar hover:bg-white/15 text-white flex items-center justify-center transition-colors shrink-0"
           >
             <Search className="w-5 h-5" />
           </button>
         </form>
 
         {!submittedQuery.trim() ? (
-          <div className="py-16 text-center text-[#8E8E93] text-sm">
+          <div className="py-16 text-center text-[#98989D] text-base leading-relaxed">
             Digite o nome de um filme, série ou gênero para buscar no catálogo.
           </div>
         ) : results.length === 0 ? (
-          <div className="py-16 text-center text-[#8E8E93] text-sm">
+          <div className="py-16 text-center text-[#98989D] text-base">
             Nenhum resultado encontrado
           </div>
         ) : (
           <div>
-            <h2 className="text-base font-bold text-white mb-4">
+            <h2 className="text-lg font-bold text-white mb-4">
               Resultados ({results.length})
             </h2>
             <div className="flex flex-wrap gap-3">

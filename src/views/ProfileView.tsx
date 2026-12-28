@@ -70,13 +70,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </button>
 
           <div className="min-w-0 flex-1">
-            <h1 className="text-[22px] font-bold text-white truncate">{profile.name}</h1>
+            <h1 className="text-[24px] font-bold text-white truncate">{profile.name}</h1>
             <button
               type="button"
               onClick={() => setOptionsOpen(true)}
-              className="mt-1.5 flex items-center gap-1.5 text-sm text-[#B0B0B0] hover:text-white transition-colors"
+              className="mt-1.5 flex items-center gap-2 text-[15px] text-[#B0B0B0] hover:text-white transition-colors"
             >
-              <Settings className="w-4 h-4" />
+              <Settings className="w-[18px] h-[18px]" />
               Configurações
             </button>
           </div>
@@ -84,9 +84,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
         {/* Continuar Assistindo */}
         <section className="mt-6">
-          <h2 className="text-base font-bold text-white mb-3">Continuar Assistindo</h2>
+          <h2 className="text-lg font-bold text-white mb-3">Continuar Assistindo</h2>
           {continueWatching.length === 0 ? (
-            <p className="text-sm text-[#8E8E93] py-6 text-center">
+            <p className="text-[15px] text-[#98989D] py-6 text-center">
               Nenhum conteúdo para continuar assistindo
             </p>
           ) : (
@@ -104,9 +104,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
         {/* Minha Lista */}
         <section className="mt-6">
-          <h2 className="text-base font-bold text-white mb-3">Minha Lista</h2>
+          <h2 className="text-lg font-bold text-white mb-3">Minha Lista</h2>
           {myList.length === 0 ? (
-            <p className="text-sm text-[#8E8E93] py-6 text-center">
+            <p className="text-[15px] text-[#98989D] py-6 text-center">
               Sua lista está vazia
             </p>
           ) : (
@@ -124,9 +124,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
         {/* Assistido Recentemente */}
         <section className="mt-6">
-          <h2 className="text-base font-bold text-white mb-3">Assistido Recentemente</h2>
+          <h2 className="text-lg font-bold text-white mb-3">Assistido Recentemente</h2>
           {recentlyWatched.length === 0 ? (
-            <p className="text-sm text-[#8E8E93] py-6 text-center">
+            <p className="text-[15px] text-[#98989D] py-6 text-center">
               Nenhum conteúdo assistido recentemente
             </p>
           ) : (
@@ -154,14 +154,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             className="w-full max-w-sm liquid-glass-sheet rounded-[28px] p-5 space-y-2.5 animate-sheet-enter"
           >
             <div className="flex items-center justify-between mb-1">
-              <h2 className="text-base font-bold text-white tracking-tight">Opções do Perfil</h2>
+              <h2 className="text-lg font-bold text-white tracking-tight">Opções do Perfil</h2>
               <button
                 type="button"
                 onClick={() => setOptionsOpen(false)}
                 aria-label="Fechar"
-                className="w-8 h-8 rounded-full liquid-glass-pill flex items-center justify-center text-white/85 hover:text-white active:scale-95 transition-all"
+                className="w-9 h-9 rounded-full liquid-glass-pill flex items-center justify-center text-white/85 hover:text-white active:scale-95 transition-all"
               >
-                <X className="w-4 h-4" />
+                <X className="w-[18px] h-[18px]" />
               </button>
             </div>
 
@@ -171,9 +171,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 setOptionsOpen(false);
                 onOpenAdmin();
               }}
-              className="w-full min-h-[48px] px-4 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] active:scale-[0.98] border border-white/10 text-white text-sm font-medium flex items-center gap-3 text-left transition-all"
+              className="w-full min-h-[52px] px-4 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] active:scale-[0.98] border border-white/10 text-white text-[15px] font-medium flex items-center gap-3 text-left transition-all"
             >
-              <ShieldCheck className="w-[18px] h-[18px] text-[#2997FF]" />
+              <ShieldCheck className="w-5 h-5 text-[#2997FF]" />
               Painel Admin
             </button>
 
@@ -183,17 +183,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 setOptionsOpen(false);
                 onManageProfiles();
               }}
-              className="w-full min-h-[48px] px-4 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] active:scale-[0.98] border border-white/10 text-white text-sm font-medium flex items-center gap-3 text-left transition-all"
+              className="w-full min-h-[52px] px-4 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] active:scale-[0.98] border border-white/10 text-white text-[15px] font-medium flex items-center gap-3 text-left transition-all"
             >
-              <Users className="w-[18px] h-[18px] text-[#2997FF]" />
+              <Users className="w-5 h-5 text-[#2997FF]" />
               Gerenciar Perfis
             </button>
 
             {/* Slider Liquid Glass estilo iOS 26 (track visível + preenchimento azul + thumb pílula branco) */}
-            <div className="pt-2.5 pb-2 px-3.5 rounded-2xl bg-[#1C1C1E]/90 border border-white/10 space-y-2.5">
-              <div className="flex items-center justify-between text-xs font-semibold text-white">
+            <div className="pt-3 pb-2.5 px-4 rounded-2xl bg-[#1C1C1E]/90 border border-white/10 space-y-2.5">
+              <div className="flex items-center justify-between text-sm font-semibold text-white">
                 <span>Liquid Glass</span>
-                <span className="tabular-nums text-[#8E8E93]">
+                <span className="tabular-nums text-[#98989D]">
                   {glassOpacity < 35
                     ? 'Transparente'
                     : glassOpacity > 70
@@ -203,8 +203,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
 
               <div className="relative flex items-center gap-3">
-                <Layers className="w-4 h-4 text-[#8E8E93] shrink-0" />
-                <div className="relative flex-1 h-7 flex items-center">
+                <Layers className="w-4 h-4 text-[#98989D] shrink-0" />
+                <div className="relative flex-1 h-8 flex items-center">
                   {/* Track base */}
                   <div className="w-full h-[5px] rounded-full bg-white/20 overflow-hidden">
                     <div
@@ -232,7 +232,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <Square className="w-4 h-4 text-white/80 fill-white/60 shrink-0" />
               </div>
 
-              <p className="text-[11px] leading-snug text-[#8E8E93]">
+              <p className="text-xs leading-snug text-[#98989D]">
                 Transparente permite ver o que está por trás, enquanto Opaco adiciona contraste ao conteúdo e aos controles.
               </p>
             </div>
@@ -243,9 +243,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 setOptionsOpen(false);
                 onLogout();
               }}
-              className="w-full min-h-[48px] px-4 rounded-2xl bg-[#FF3B30]/15 hover:bg-[#FF3B30]/25 active:scale-[0.98] border border-[#FF3B30]/30 text-[#FF453A] text-sm font-semibold flex items-center gap-3 text-left transition-all"
+              className="w-full min-h-[52px] px-4 rounded-2xl bg-[#FF3B30]/15 hover:bg-[#FF3B30]/25 active:scale-[0.98] border border-[#FF3B30]/30 text-[#FF453A] text-[15px] font-semibold flex items-center gap-3 text-left transition-all"
             >
-              <LogOut className="w-[18px] h-[18px]" />
+              <LogOut className="w-5 h-5" />
               Sair
             </button>
           </div>

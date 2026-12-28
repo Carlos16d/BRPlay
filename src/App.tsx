@@ -41,6 +41,7 @@ export default function App() {
   });
   const [returnScreen, setReturnScreen] = React.useState<Screen>('main');
   const [activeTab, setActiveTab] = React.useState<NavTab>('home');
+  const [categoriesOpen, setCategoriesOpen] = React.useState(false);
   const [glassOpacity, setGlassOpacity] = React.useState<number>(() =>
     StorageManager.loadGlassOpacity(),
   );
@@ -335,6 +336,7 @@ export default function App() {
                 onToggleBannerList={handleToggleBannerList}
                 bannerInList={bannerInList}
                 onOpenAdmin={handleOpenAdmin}
+                onCategoriesOpenChange={setCategoriesOpen}
                 showToast={showToast}
               />
             )}
@@ -371,11 +373,12 @@ export default function App() {
             )}
           </div>
 
-          {/* Barra inferior interativa estilo iOS 26 Liquid Glass */}
+          {/* Barra inferior iOS 26 Liquid Glass separada (pílula + botão Buscar circular) */}
           <LiquidGlassNavBar
             activeTab={activeTab}
             onChangeTab={setActiveTab}
             profile={activeProfileForNav}
+            hidden={categoriesOpen}
           />
         </div>
       )}

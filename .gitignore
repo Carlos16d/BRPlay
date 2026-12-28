@@ -10,3 +10,6 @@ local.properties
 .kotlin/
 .acside/
 *.iml
+.env
+.env.*
+!.env.example
