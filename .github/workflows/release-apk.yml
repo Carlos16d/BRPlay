@@ -39,7 +39,7 @@ permissions:
 
 env:
   MODE: ${{ inputs.mode || 'release' }}
-  PUBLISH: ${{ inputs.publish_release != false }}
+  PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == false && 'false' || 'true' }}
 
 jobs:
   build-apk:
@@ -411,3 +411,12 @@ jobs:
             Baixe o arquivo `.apk` abaixo (é o APK direto, sem `.zip`) e instale por cima da versão anterior.
           files: ${{ steps.apk.outputs.path }}
           generate_release_notes: false
+
+      - name: Resumo do build
+        run: |
+          echo "### ✅ APK Release gerado" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Arquivo:** \`${{ steps.apk.outputs.path }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Tag:** \`${{ steps.version.outputs.tag }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **versionCode:** \`${{ steps.version.outputs.code }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Baixe o **.apk direto** na aba **Releases** do repositório (o item em *Artifacts* do Actions é sempre um .zip)." >> "$GITHUB_STEP_SUMMARY"
