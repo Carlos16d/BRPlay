@@ -1,14 +1,32 @@
-node_modules/
-dist/
-.env
-.env.*
-*.jks
-*.keystore
-android/.gradle/
-android/app/build/
-android/build/
-android/.cxx/
+# Builds locais Android/Gradle
+build/
+app/build/
+.gradle/
+.kotlin/
+.cxx/
+app/.cxx/
+
+# Assinatura local (nunca subir keystore)
 *.apk
 *.aab
+*.jks
+*.keystore
 local.properties
+
+# IDE
 .idea/
+*.iml
+.acside/
+
+# Web legado arquivado
+legacy-web/node_modules/
+legacy-web/dist/
+legacy-web/.env
+.env
+.env.*
+!.env.example
+
+# Segredos locais
+.env.*
+release.jks
+keystore_base64.txt

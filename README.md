@@ -1,91 +1,83 @@
-# BRPlay
+# BRPlay — Android nativo
 
-App de streaming **Android (APK)** com interface em **React + Vite + TypeScript + Tailwind CSS** e shell nativo **Capacitor**. O GitHub Actions gera o `.apk` assinado direto em **GitHub Releases** — arquivo solto, **sem `.zip`** — e toda versão nova instala por cima da anterior, desde que a mesma keystore seja usada sempre.
+App de streaming **100% nativo Android**, sem WebView:
 
-## Como o APK é gerado (pipeline no GitHub)
+- Kotlin + Jetpack Compose
+- Media3/ExoPlayer para MP4/HLS e controle nativo de velocidade
+- Room para catálogo/perfis locais; DataStore para preferências
+- Retrofit + TMDB para busca de títulos e pôsteres
+- Libtorrent4j declarado como motor de magnet/.torrent
+- 262 avatares Netflix WebP transparentes em `app/src/main/assets/avatars/netflix/`
 
-1. `npm ci` + `npm run build` gera o bundle web em `dist/`.
-2. `npx cap add android` + `npx cap sync android` monta o projeto Android a partir de `capacitor.config.json` (pacote fixo `com.example.mynative.brplay`).
-3. `./gradlew assembleRelease` gera o APK assinado com a keystore fixa, com `versionCode` sempre crescente.
-4. Validação de assinatura (`apksigner verify`) e metadados (`aapt dump badging`).
-5. O `BRPlay-vX.Y.Z.apk` é publicado solto em **Releases** e também disponível como artifact na aba **Actions**.
+O projeto web anterior foi arquivado em `legacy-web/` e não participa da build Android.
 
-## Segredos obrigatórios
+## Identidade que não pode mudar
 
-No GitHub: **Settings → Secrets and variables → Actions → New repository secret**:
+- `applicationId` / namespace: `com.example.mynative.brplay`
+- Nome do app: `BRPlay`
+- Toda release assinada usa a mesma keystore e `versionCode = GITHUB_RUN_NUMBER`; assim o APK novo instala por cima do antigo.
 
-| Secret | Para quê |
+## Secrets no GitHub Actions
+
+Settings → Secrets and variables → Actions:
+
+| Secret | Uso |
 |---|---|
-| `KEYSTORE_BASE64` | Conteúdo da keystore em base64 (assinatura de release) |
-| `KEYSTORE_PASSWORD` | Senha da keystore (store password) |
-| `KEY_ALIAS` | Nome da chave (ex.: `brplay`) |
-| `KEY_PASSWORD` | Senha da chave (key password) |
-| `VITE_TMDB_API_KEY` | Sua chave da API TMDB (busca de capas, títulos e detalhes) |
+| `KEYSTORE_BASE64` | Keystore de release em base64 |
+| `KEYSTORE_PASSWORD` | Senha da keystore |
+| `KEY_ALIAS` | Alias da chave |
+| `KEY_PASSWORD` | Senha da chave |
+| `TMDB_API_KEY` | Chave da API TMDB (busca nativa) |
 
-### Criar a keystore uma única vez (guarde o arquivo e as senhas com segurança)
+Gerar a keystore uma única vez:
 
 ```bash
 keytool -genkeypair -v -storetype PKCS12 \
   -keystore release.jks -alias brplay \
   -keyalg RSA -keysize 2048 -validity 10000
-```
-
-Converter para base64 para colar no secret:
-
-```bash
-# Linux / macOS
 base64 -w 0 release.jks
-
-# Windows PowerShell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("release.jks"))
 ```
 
-> A keystore nunca pode mudar: se ela for perdida, não será possível publicar atualizações por cima da versão instalada (seria necessário outro pacote/app novo).
+Nunca troque a keystore depois de publicar: uma assinatura diferente impede a instalação por cima.
 
-## Por que a nova versão instala por cima da anterior (e o que causa erro)
+## Build no GitHub
 
-O Android aceita atualização por cima quando as 3 condições abaixo são verdadeiras:
+1. Push na branch `main`, tag `v*`, ou **Actions → Build Native APK → Run workflow**.
+2. O workflow roda `gradle :app:assembleRelease` (release) ou `:app:assembleDebug` (teste).
+3. Valida `aapt dump badging` e, na release, `apksigner verify`.
+4. O arquivo solto `BRPlay-vX.Y.Z.apk` é publicado em Releases e também enviado como artifact.
 
-1. **Mesmo `applicationId`** — `com.example.mynative.brplay` (fixo em `capacitor.config.json`, não altere).
-2. **Mesma assinatura** — todas as releases usam a mesma keystore. Misturar APK release assinado com APK `debug` (chave temporária) quebra a instalação por cima.
-3. **`versionCode` maior** — o workflow usa o número da execução do GitHub Actions, que sempre cresce; nunca volta para trás.
+Não há `.zip`: o Release contém o `.apk` diretamente.
 
-Se no aparelho já houver um APK antigo assinado com a chave `debug` (construído sem os secrets), a **primeira** release assinada exige desinstalar o app antigo uma única vez. Depois disso, todos os updates seguintes instalam normalmente por cima.
+## Build local (Android Studio)
 
-Mensagens comuns e causa:
+- Android Studio Hedgehog ou superior
+- SDK 34, Build Tools 34.0.0, JDK 17
+- Sincronize o Gradle e execute `:app:assembleRelease`
+- Chave local opcional em `local.properties`:
 
-- `INSTALL_FAILED_UPDATE_INCOMPATIBLE` / "App não instalado": assinatura diferente (keystore trocada ou mistura release/debug).
-- `INSTALL_FAILED_VERSION_DOWNGRADE`: `versionCode` menor que o instalado (não ocorre neste fluxo).
-- `INSTALL_FAILED_INVALID_APK`: APK corrompido — baixe novamente o arquivo em Releases.
-
-## Fluxo de uso
-
-1. Envie o código para a branch `main` (ou crie uma tag `v1.1.0`, ou use **Actions → Build Release APK → Run workflow**).
-2. Quando a Actions terminar verde, abra **Releases**.
-3. Baixe `BRPlay-vX.Y.Z.apk` diretamente — é o APK, sem `.zip` — e instale por cima da versão atual.
-
-Build de teste rápido sem keystore: **Actions → Build Debug APK** (gera apenas artifact na aba Actions; essa versão **não** deve ser usada como atualização de uma release assinada).
-
-## Desenvolvimento local
-
-```bash
-npm install
-npm run dev        # http://0.0.0.0:3000
-npm run build      # gera dist/
+```properties
+TMDB_API_KEY=sua_chave
 ```
 
-Chave TMDB local (arquivo `.env`, ignorado pelo git):
+## Estrutura principal
 
-```env
-VITE_TMDB_API_KEY=sua_chave_tmdb
+```
+app/src/main/java/com/example/mynative/brplay/
+├── MainActivity.kt              # navegação Compose
+├── BrPlayApp.kt
+├── data/                        # Room, DataStore, TMDB, catálogo de avatares
+├── player/                      # Media3 e ponto de integração torrent
+└── ui/
+    ├── theme/
+    ├── components/              # dock de vidro, cartazes, badges
+    └── screens/                 # Login, Perfis, Home, Novidades, Busca, Perfil, Admin, detalhes
 ```
 
-Sem a chave, o Painel Admin continua funcionando com cadastro manual; a busca automática por capas e títulos fica desativada.
+## Admin nativo
 
-## Estrutura
+O Painel Admin cadastra título, pôster, sinopse, URLs diretas, magnet, `.torrent` e lista de episódios com temporada, número, nome, sinopse, faixas e sinalização DUB/LEG. Os dados ficam no Room local.
 
-- `src/views/` — telas (Início, Novidades, Perfil, Busca, Login, Player, Torrent, Admin)
-- `src/components/` — dock de vidro, cartazes, modal de detalhes, avatar
-- `src/data/` — armazenamento local e cliente TMDB
-- `.github/workflows/release-apk.yml` — release assinada; `debug-apk.yml` — teste sem keystore
-- `capacitor.config.json` — identidade fixa do aplicativo Android
+## Estado do suporte a torrent/magnet
+
+A dependência `org.libtorrent4j:libtorrent4j-android` está declarada e `player/TorrentEngine.kt` é o ponto único de detecção/integração. URLs de vídeo direto (mp4/m3u8) abrem no ExoPlayer; magnet/.torrent entram na fila do motor nativo e o serviço de streaming local ao ExoPlayer deve ser conectado no aparelho antes do uso final.

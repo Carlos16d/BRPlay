@@ -1,4 +1,4 @@
-name: Build Debug APK (teste, sem keystore)
+name: Build Native Debug APK
 
 on:
   workflow_dispatch:
