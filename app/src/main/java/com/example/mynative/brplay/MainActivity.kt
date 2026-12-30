@@ -48,8 +48,12 @@ import com.example.mynative.brplay.data.Profile
 import com.example.mynative.brplay.data.firstPlayableUrl
 import com.example.mynative.brplay.data.primaryLabel
 import com.example.mynative.brplay.player.PlayerScreen
+import androidx.compose.runtime.CompositionLocalProvider
 import com.example.mynative.brplay.ui.components.DockBar
 import com.example.mynative.brplay.ui.components.DockTab
+import com.example.mynative.brplay.ui.components.LocalLiquidBackdrop
+import com.example.mynative.brplay.ui.components.liquidBackdropSource
+import com.example.mynative.brplay.ui.components.rememberLiquidBackdropState
 import com.example.mynative.brplay.ui.screens.AdminScreen
 import com.example.mynative.brplay.ui.screens.DetailSheet
 import com.example.mynative.brplay.ui.screens.HomeScreen
@@ -205,7 +209,12 @@ private fun AppRoot() {
                     onManage = { route = Route.Admin },
                 )
                 Route.Admin -> AdminScreen(
+                    banner = appData.banner,
+                    profiles = profiles,
                     existing = allMovies,
+                    customSections = appData.carousels.map { it.name },
+                    onSaveBanner = { banner -> scope.launch { repo.setBanner(banner) } },
+                    onSaveProfiles = { list -> scope.launch { repo.saveProfiles(list) } },
                     onSave = { movie, section -> scope.launch { repo.saveMovie(movie, section) } },
                     onDelete = { id -> scope.launch { repo.deleteMovie(id) } },
                     onSearchTmdb = { q, section -> scope.launch { tmdbResults = repo.searchTmdb(q, section) } },
@@ -214,9 +223,16 @@ private fun AppRoot() {
                     onBack = { route = Route.Main },
                 )
                 Route.Main -> {
+                    val mainBackdrop = rememberLiquidBackdropState()
                     Box(Modifier.fillMaxSize().background(Color.Black)) {
-                        // Content extends behind the floating Liquid Glass dock
-                        AnimatedContent(
+                        // 1) Recorded live content layer (never samples mainBackdrop recursively)
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .liquidBackdropSource(mainBackdrop),
+                        ) {
+                            CompositionLocalProvider(LocalLiquidBackdrop provides null) {
+                                AnimatedContent(
                             targetState = tab,
                             transitionSpec = {
                                 (fadeIn(tween(240)) + slideInVertically(
@@ -268,9 +284,12 @@ private fun AppRoot() {
                                     onOpen = openMovie,
                                     onAdmin = { route = Route.Admin },
                                 )
+                                    }
+                                }
                             }
                         }
 
+                        // 2) Floating Liquid Glass Dock strictly OUTSIDE the recorded source
                         DockBar(
                             active = tab,
                             onChange = { next ->
@@ -288,9 +307,10 @@ private fun AppRoot() {
                             hidden = categoriesOpen,
                             avatar = activeProfile?.avatar,
                             avatarColorIndex = activeProfile?.colorIndex ?: 0,
+                            backdrop = mainBackdrop,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(bottom = 18.dp),
+                                .padding(bottom = 16.dp),
                         )
                     }
                 }

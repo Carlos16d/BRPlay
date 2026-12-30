@@ -1,13 +1,23 @@
 package com.example.mynative.brplay.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,8 +32,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,11 +69,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.mynative.brplay.data.AppData
+import com.example.mynative.brplay.data.Carousel
 import com.example.mynative.brplay.data.Movie
 import com.example.mynative.brplay.data.Profile
+import com.example.mynative.brplay.ui.components.Badge
 import com.example.mynative.brplay.ui.components.GlassSurface
+import com.example.mynative.brplay.ui.components.LiquidBackdropState
 import com.example.mynative.brplay.ui.components.MovieCard
 import com.example.mynative.brplay.ui.components.SectionHeader
+import com.example.mynative.brplay.ui.components.TopBlurHeader
+import com.example.mynative.brplay.ui.components.liquidBackdropSource
+import com.example.mynative.brplay.ui.components.rememberLiquidBackdropState
 import com.example.mynative.brplay.ui.theme.RedNetflix
 import com.example.mynative.brplay.ui.theme.TextHigh
 import com.example.mynative.brplay.ui.theme.TextMid
@@ -85,6 +102,7 @@ fun HomeScreen(
     onCategoriesOpenChange: (Boolean) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
+    val screenBackdrop = rememberLiquidBackdropState()
     var activeFilter by remember { mutableStateOf("home") }
     var activeCategory by remember { mutableStateOf("") }
     var categoriesOpen by remember { mutableStateOf(false) }
@@ -93,6 +111,18 @@ fun HomeScreen(
     var prevOffset by remember { mutableIntStateOf(0) }
     val scrollKey by remember {
         derivedStateOf { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+    }
+    val headerScrolled by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 18 }
+    }
+    val heroParallax by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex == 0) {
+                listState.firstVisibleItemScrollOffset.toFloat()
+            } else {
+                500f
+            }
+        }
     }
 
     LaunchedEffect(scrollKey) {
@@ -126,121 +156,55 @@ fun HomeScreen(
                 val matched = data.carousels.flatMap { it.movies }
                     .filter { it.genre.contains(activeCategory, true) || it.section.contains(activeCategory, true) }
                     .distinctBy { it.id ?: it.title }
-                if (matched.isEmpty()) emptyList() else listOf(com.example.mynative.brplay.data.Carousel(activeCategory, matched))
+                if (matched.isEmpty()) emptyList() else listOf(Carousel(activeCategory, matched))
             }
             else -> data.carousels.filter { it.movies.isNotEmpty() }
         }
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
+        // 1) Scrolling content recorded into screenBackdrop so TopBlurHeader blurs it live!
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(bottom = 120.dp),
-            modifier = Modifier.fillMaxSize().background(Color.Black),
+            contentPadding = PaddingValues(bottom = 128.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .liquidBackdropSource(screenBackdrop),
         ) {
+            // Safe breathing room beneath pinned blurred header + status bar
             item {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Black.copy(alpha = 0.92f), Color.Black.copy(alpha = 0.72f))
-                            )
-                        )
-                        .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "BRPlay",
-                            color = RedNetflix,
-                            fontSize = 29.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = (-0.8).sp,
-                            modifier = Modifier.clickable {
-                                activeFilter = "home"
-                                activeCategory = ""
-                            },
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            GlassSurface(
-                                modifier = Modifier.size(40.dp).clickable(onClick = onAdmin),
-                                shape = CircleShape,
-                                glassOpacity = glassOpacity,
-                            ) {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        Icons.Filled.AdminPanelSettings,
-                                        contentDescription = "Admin",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                            }
-                            if (profile != null) {
-                                AvatarTile(profile.avatar, profile.colorIndex, profile.name, size = 38)
-                            }
-                        }
-                    }
+                Box(Modifier.fillMaxWidth().statusBarsPadding().height(114.dp))
+            }
 
-                    // Filter chips (Séries / Filmes / Categorias)
-                    Spacer(Modifier.height(14.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (activeFilter != "home") {
-                            item {
-                                GlassSurface(
-                                    modifier = Modifier.size(38.dp).clickable {
-                                        activeFilter = "home"
-                                        activeCategory = ""
-                                    },
-                                    shape = CircleShape,
-                                    glassOpacity = glassOpacity,
-                                ) {
-                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Filled.Close, "Limpar", tint = Color.White, modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                            }
-                        }
-                        item {
-                            FilterPill(
-                                label = "Séries",
-                                active = activeFilter == "series",
-                                glassOpacity = glassOpacity,
-                            ) { activeFilter = if (activeFilter == "series") "home" else "series" }
-                        }
-                        item {
-                            FilterPill(
-                                label = "Filmes",
-                                active = activeFilter == "movies",
-                                glassOpacity = glassOpacity,
-                            ) { activeFilter = if (activeFilter == "movies") "home" else "movies" }
-                        }
-                        item {
-                            FilterPill(
-                                label = if (activeFilter == "category" && activeCategory.isNotBlank()) activeCategory else "Categorias",
-                                active = activeFilter == "category",
-                                showChevron = true,
-                                glassOpacity = glassOpacity,
-                            ) { categoriesOpen = true }
+            item {
+                AnimatedContent(
+                    targetState = activeFilter to activeCategory,
+                    transitionSpec = {
+                        (fadeIn(tween(260)) + scaleIn(initialScale = 0.96f, animationSpec = spring(dampingRatio = 0.85f, stiffness = 360f)))
+                            .togetherWith(fadeOut(tween(180)) + scaleOut(targetScale = 1.02f))
+                    },
+                    label = "heroFilterAnim",
+                ) { (filterKey, _) ->
+                    val filteredHeroData = remember(data, displayedCarousels, filterKey) {
+                        if (filterKey == "home") {
+                            data
+                        } else {
+                            AppData(banner = data.banner, carousels = displayedCarousels)
                         }
                     }
+                    BannerHero(
+                        data = filteredHeroData,
+                        glassOpacity = glassOpacity,
+                        parallaxOffset = heroParallax,
+                        onOpen = onOpen,
+                        onPlay = onPlay,
+                        onAdmin = onAdmin,
+                    )
                 }
             }
 
-            item {
-                Spacer(Modifier.height(6.dp))
-                BannerHero(data, glassOpacity, onOpen, onPlay, onAdmin)
-            }
-
-            items(displayedCarousels.size) { i ->
+            items(displayedCarousels.size, key = { i -> "${activeFilter}-${activeCategory}-${displayedCarousels[i].name}-$i" }) { i ->
                 val row = displayedCarousels[i]
                 SectionHeader(row.name)
                 LazyRow(
@@ -279,14 +243,139 @@ fun HomeScreen(
             }
         }
 
-        // Full-screen Liquid Glass Categories overlay (dock hides cleanly behind it!)
+        // 2) Fixed pinned header with live blurred fade behind status bar & filter pills!
+        TopBlurHeader(
+            backdrop = screenBackdrop,
+            glassOpacity = glassOpacity,
+            scrolled = headerScrolled,
+            modifier = Modifier.align(Alignment.TopCenter),
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 8.dp, bottom = 14.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "BRPlay",
+                        color = RedNetflix,
+                        fontSize = 29.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (-0.8).sp,
+                        modifier = Modifier.clickable {
+                            activeFilter = "home"
+                            activeCategory = ""
+                        },
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        GlassSurface(
+                            modifier = Modifier.size(38.dp).clickable(onClick = onAdmin),
+                            shape = CircleShape,
+                            cornerRadius = 19.dp,
+                            glassOpacity = glassOpacity,
+                            backdrop = screenBackdrop,
+                        ) {
+                            Icon(
+                                Icons.Filled.AdminPanelSettings,
+                                contentDescription = "Admin",
+                                tint = Color.White,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                        if (profile != null) {
+                            AvatarTile(profile.avatar, profile.colorIndex, profile.name, size = 36)
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // Authentic Netflix filter chips morph animation
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                ) {
+                    AnimatedVisibility(
+                        visible = activeFilter != "home",
+                        enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.7f, animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f)) + expandHorizontally(),
+                        exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.7f) + shrinkHorizontally(),
+                    ) {
+                        GlassSurface(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clickable {
+                                    activeFilter = "home"
+                                    activeCategory = ""
+                                },
+                            shape = CircleShape,
+                            cornerRadius = 19.dp,
+                            glassOpacity = glassOpacity,
+                            backdrop = screenBackdrop,
+                        ) {
+                            Icon(Icons.Filled.Close, "Limpar", tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
+                    }
+
+                    AnimatedVisibility(
+                        visible = activeFilter == "home" || activeFilter == "series",
+                        enter = fadeIn(tween(220)) + expandHorizontally(),
+                        exit = fadeOut(tween(160)) + shrinkHorizontally(),
+                    ) {
+                        FilterPill(
+                            label = "Séries",
+                            active = activeFilter == "series",
+                            glassOpacity = glassOpacity,
+                            backdrop = screenBackdrop,
+                        ) { activeFilter = if (activeFilter == "series") "home" else "series" }
+                    }
+
+                    AnimatedVisibility(
+                        visible = activeFilter == "home" || activeFilter == "movies",
+                        enter = fadeIn(tween(220)) + expandHorizontally(),
+                        exit = fadeOut(tween(160)) + shrinkHorizontally(),
+                    ) {
+                        FilterPill(
+                            label = "Filmes",
+                            active = activeFilter == "movies",
+                            glassOpacity = glassOpacity,
+                            backdrop = screenBackdrop,
+                        ) { activeFilter = if (activeFilter == "movies") "home" else "movies" }
+                    }
+
+                    AnimatedVisibility(
+                        visible = activeFilter == "home" || activeFilter == "category" || activeFilter == "series" || activeFilter == "movies",
+                        enter = fadeIn(tween(220)) + expandHorizontally(),
+                        exit = fadeOut(tween(160)) + shrinkHorizontally(),
+                    ) {
+                        FilterPill(
+                            label = if (activeFilter == "category" && activeCategory.isNotBlank()) activeCategory else "Categorias",
+                            active = activeFilter == "category",
+                            showChevron = true,
+                            glassOpacity = glassOpacity,
+                            backdrop = screenBackdrop,
+                        ) { categoriesOpen = true }
+                    }
+                }
+            }
+        }
+
+        // 3) Full-screen Categories modal overlay
         AnimatedVisibility(
             visible = categoriesOpen,
-            enter = fadeIn() + slideInVertically(
+            enter = fadeIn(tween(220)) + slideInVertically(
                 animationSpec = spring(dampingRatio = 0.85f, stiffness = 360f),
                 initialOffsetY = { it / 12 },
             ),
-            exit = fadeOut(),
+            exit = fadeOut(tween(180)),
         ) {
             Box(
                 Modifier
@@ -306,6 +395,7 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(DEFAULT_CATEGORIES) { cat ->
+                            val isSelected = activeFilter == "category" && activeCategory == cat
                             GlassSurface(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -316,11 +406,16 @@ fun HomeScreen(
                                         categoriesOpen = false
                                     },
                                 shape = RoundedCornerShape(18.dp),
-                                glassOpacity = glassOpacity,
+                                cornerRadius = 18.dp,
+                                glassOpacity = if (isSelected) 72 else glassOpacity,
+                                backdrop = null,
                             ) {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    Text(cat, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                                }
+                                Text(
+                                    cat,
+                                    color = if (isSelected) Color(0xFF4BA3FF) else Color.White,
+                                    fontSize = 17.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                )
                             }
                         }
                     }
@@ -333,7 +428,7 @@ fun HomeScreen(
                     ) {
                         Box(
                             Modifier
-                                .size(62.dp)
+                                .size(60.dp)
                                 .clip(CircleShape)
                                 .background(Color.White)
                                 .clickable { categoriesOpen = false },
@@ -354,35 +449,58 @@ private fun FilterPill(
     active: Boolean,
     showChevron: Boolean = false,
     glassOpacity: Int = 38,
+    backdrop: LiquidBackdropState? = null,
     onClick: () -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 460f),
+        label = "pillScale",
+    )
+
     if (active) {
         Box(
             Modifier
                 .height(38.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
                 .clip(CircleShape)
                 .background(Color.White)
-                .clickable(onClick = onClick)
-                .padding(horizontal = 18.dp),
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                .padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(label, color = Color.Black, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(label, color = Color.Black, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 if (showChevron) Icon(Icons.Filled.KeyboardArrowDown, null, tint = Color.Black, modifier = Modifier.size(18.dp))
             }
         }
     } else {
         GlassSurface(
-            modifier = Modifier.height(38.dp).clickable(onClick = onClick),
+            modifier = Modifier
+                .height(38.dp)
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick),
             shape = CircleShape,
+            cornerRadius = 19.dp,
             glassOpacity = glassOpacity,
+            blurDp = 18.dp,
+            refractionDp = 10.dp,
+            backdrop = backdrop,
         ) {
             Row(
-                Modifier.padding(horizontal = 18.dp).fillMaxSize(),
+                Modifier.padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text(label, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(label, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 if (showChevron) Icon(Icons.Filled.KeyboardArrowDown, null, tint = Color.White, modifier = Modifier.size(18.dp))
             }
         }
@@ -393,6 +511,7 @@ private fun FilterPill(
 private fun BannerHero(
     data: AppData,
     glassOpacity: Int,
+    parallaxOffset: Float,
     onOpen: (Movie) -> Unit,
     onPlay: (Movie) -> Unit,
     onAdmin: () -> Unit,
@@ -403,13 +522,14 @@ private fun BannerHero(
     val subtitle = data.banner.subtitle.ifBlank { feature?.description.orEmpty() }
 
     if (image.isBlank() && title.isBlank()) {
-        // Compact Liquid Glass empty state (no giant black void!)
         GlassSurface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             shape = RoundedCornerShape(26.dp),
+            cornerRadius = 26.dp,
             glassOpacity = glassOpacity,
+            backdrop = null,
         ) {
             Column(
                 Modifier.fillMaxWidth().padding(24.dp),
@@ -448,24 +568,37 @@ private fun BannerHero(
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .height(420.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .height(438.dp)
             .clip(RoundedCornerShape(26.dp))
-            .border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(26.dp)),
+            .border(0.85.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(26.dp))
+            .clickable { if (feature != null) onOpen(feature) },
     ) {
         if (image.isNotBlank()) {
-            AsyncImage(image, "Banner", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            AsyncImage(
+                model = image,
+                contentDescription = "Banner",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val shift = (parallaxOffset * 0.22f).coerceIn(0f, 110f)
+                        translationY = shift
+                        val s = 1f + (parallaxOffset / 2400f).coerceIn(0f, 0.08f)
+                        scaleX = s
+                        scaleY = s
+                    },
+            )
         } else {
             Box(Modifier.fillMaxSize().background(Color(0xFF1A1A20)))
         }
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color.Black.copy(alpha = 0.25f),
-                        Color.Black.copy(alpha = 0.94f),
-                    )
+                    0.0f to Color.Transparent,
+                    0.42f to Color.Black.copy(alpha = 0.14f),
+                    0.74f to Color.Black.copy(alpha = 0.72f),
+                    1.0f to Color.Black.copy(alpha = 0.96f),
                 )
             )
         )
@@ -473,10 +606,18 @@ private fun BannerHero(
             Modifier.align(Alignment.BottomStart).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (feature != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (feature.resolution.isNotBlank()) Badge(feature.resolution.uppercase(), Color(0xFF0A84FF))
+                    if (feature.year.isNotBlank()) Badge(feature.year, Color.White.copy(alpha = 0.20f))
+                    if (feature.isDubbed) Badge("DUB", Color(0xFFE67E22))
+                    if (feature.isSubtitled) Badge("LEG", Color(0xFF8E44AD))
+                }
+            }
             Text(
                 title.ifBlank { "Em destaque" },
                 color = TextHigh,
-                fontSize = 30.sp,
+                fontSize = 31.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -484,14 +625,14 @@ private fun BannerHero(
             if (subtitle.isNotBlank()) {
                 Text(
                     subtitle,
-                    color = Color(0xFFD1D1D6),
+                    color = Color(0xFFD5D5DB),
                     fontSize = 14.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Button(
@@ -509,10 +650,11 @@ private fun BannerHero(
                         .height(48.dp)
                         .clickable { if (feature != null) onOpen(feature) else onAdmin() },
                     shape = CircleShape,
+                    cornerRadius = 24.dp,
                     glassOpacity = glassOpacity,
+                    backdrop = null,
                 ) {
                     Row(
-                        Modifier.fillMaxSize(),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

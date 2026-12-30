@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,8 +28,6 @@ import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -47,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.mynative.brplay.data.Movie
 import com.example.mynative.brplay.data.Profile
+import com.example.mynative.brplay.ui.components.ApplePillSlider
 import com.example.mynative.brplay.ui.components.GlassSurface
 import com.example.mynative.brplay.ui.components.MovieCard
 import com.example.mynative.brplay.ui.theme.RedNetflix
@@ -68,7 +66,7 @@ fun ProfileScreen(
     var optionsOpen by remember { mutableStateOf(false) }
 
     LazyColumn(
-        contentPadding = PaddingValues(bottom = 120.dp),
+        contentPadding = PaddingValues(bottom = 128.dp),
         modifier = Modifier.fillMaxSize().background(Color.Black).statusBarsPadding(),
     ) {
         item {
@@ -82,7 +80,7 @@ fun ProfileScreen(
                         avatar = profile.avatar,
                         colorIndex = profile.colorIndex,
                         name = profile.name,
-                        size = 86,
+                        size = 84,
                         borderWhite = true,
                         onClick = { optionsOpen = true },
                     )
@@ -91,7 +89,7 @@ fun ProfileScreen(
                     Text(
                         profile?.name ?: "Visitante",
                         color = TextHigh,
-                        fontSize = 26.sp,
+                        fontSize = 27.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
                     Row(
@@ -101,7 +99,7 @@ fun ProfileScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(Icons.Filled.Settings, null, tint = TextMid, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.Settings, null, tint = TextMid, modifier = Modifier.size(17.dp))
                         Text("Configurações e Liquid Glass", color = TextMid, fontSize = 14.5.sp)
                     }
                 }
@@ -146,7 +144,9 @@ fun ProfileScreen(
                     .padding(horizontal = 20.dp, vertical = 6.dp)
                     .clickable(onClick = onAdmin),
                 shape = RoundedCornerShape(18.dp),
+                cornerRadius = 18.dp,
                 glassOpacity = glassOpacity,
+                backdrop = null,
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
@@ -167,7 +167,9 @@ fun ProfileScreen(
                     .padding(horizontal = 20.dp, vertical = 6.dp)
                     .clickable(onClick = onSwitch),
                 shape = RoundedCornerShape(18.dp),
+                cornerRadius = 18.dp,
                 glassOpacity = glassOpacity,
+                backdrop = null,
             ) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
@@ -188,33 +190,31 @@ fun ProfileScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 6.dp),
                 shape = RoundedCornerShape(20.dp),
+                cornerRadius = 20.dp,
                 glassOpacity = glassOpacity,
+                backdrop = null,
             ) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Liquid Glass", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Text("Liquid Glass", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
                         Text(
                             when {
                                 glassOpacity < 35 -> "Transparente"
                                 glassOpacity > 70 -> "Opaco"
                                 else -> "Equilibrado"
                             },
-                            color = TextMid,
+                            color = Color(0xFF4BA3FF),
                             fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
-                    Slider(
+                    ApplePillSlider(
                         value = glassOpacity.toFloat(),
                         onValueChange = { onChangeGlassOpacity(it.toInt()) },
                         valueRange = 0f..100f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = Color(0xFF0A84FF),
-                            inactiveTrackColor = Color.White.copy(alpha = 0.2f),
-                        ),
                     )
                     Text(
-                        "Ajuste a transparência da barra flutuante e dos painéis de vidro em tempo real.",
+                        "Ajuste o desfoque e a transparência da barra flutuante e do topo em tempo real.",
                         color = TextMid,
                         fontSize = 12.5.sp,
                     )
