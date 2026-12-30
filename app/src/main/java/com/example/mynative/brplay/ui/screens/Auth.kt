@@ -84,9 +84,8 @@ import coil.compose.AsyncImage
 import com.example.mynative.brplay.data.AvatarCatalog
 import com.example.mynative.brplay.data.Profile
 import com.example.mynative.brplay.ui.components.GlassSurface
+import com.example.mynative.brplay.ui.theme.LocalBrPlayPalette
 import com.example.mynative.brplay.ui.theme.RedNetflix
-import com.example.mynative.brplay.ui.theme.TextHigh
-import com.example.mynative.brplay.ui.theme.TextMid
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -107,8 +106,9 @@ fun AvatarTile(
     borderWhite: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
+    val palette = LocalBrPlayPalette.current
     val bg = avatarColors[colorIndex.coerceAtLeast(0) % avatarColors.size]
-    val shape = RoundedCornerShape((size * 0.22f).dp)
+    val shape = RoundedCornerShape((size * 0.24f).dp)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -128,9 +128,13 @@ fun AvatarTile(
             .background(bg)
             .then(
                 if (borderWhite) {
-                    Modifier.border(2.2.dp, Color.White.copy(alpha = 0.95f), shape)
+                    Modifier.border(
+                        width = 2.4.dp,
+                        color = if (palette.isLight) palette.accent else Color.White.copy(alpha = 0.95f),
+                        shape = shape,
+                    )
                 } else {
-                    Modifier.border(0.8.dp, Color.White.copy(alpha = 0.16f), shape)
+                    Modifier.border(0.9.dp, palette.divider, shape)
                 }
             )
             .clickable(
@@ -161,16 +165,20 @@ fun AvatarTile(
 
 @Composable
 fun LoginScreen(onLogin: () -> Unit) {
+    val palette = LocalBrPlayPalette.current
     var email by remember { mutableStateOf("user@brplay.com") }
     var pass by remember { mutableStateOf("123456") }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(palette.bg)) {
         Box(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(RedNetflix.copy(alpha = 0.18f), Color.Transparent),
+                        colors = listOf(
+                            RedNetflix.copy(alpha = if (palette.isLight) 0.10f else 0.20f),
+                            Color.Transparent,
+                        ),
                         radius = 780f,
                     )
                 )
@@ -186,14 +194,14 @@ fun LoginScreen(onLogin: () -> Unit) {
             Text("N", color = RedNetflix, fontSize = 72.sp, fontWeight = FontWeight.Black)
             Text(
                 "BRPlay",
-                color = Color.White,
+                color = palette.textHigh,
                 fontSize = 30.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = (-0.8).sp,
             )
             Text(
                 "Entre para continuar assistindo",
-                color = TextMid,
+                color = palette.textMid,
                 fontSize = 15.sp,
                 modifier = Modifier.padding(top = 6.dp),
             )
@@ -204,12 +212,14 @@ fun LoginScreen(onLogin: () -> Unit) {
                 label = { Text("Email") },
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color(0xFF0A84FF),
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
-                    focusedContainerColor = Color(0xFF1C1C1E),
-                    unfocusedContainerColor = Color(0xFF1C1C1E),
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = palette.accent,
+                    unfocusedBorderColor = palette.divider,
+                    focusedContainerColor = palette.inputBg,
+                    unfocusedContainerColor = palette.inputBg,
+                    focusedTextColor = palette.textHigh,
+                    unfocusedTextColor = palette.textHigh,
+                    focusedLabelColor = palette.accent,
+                    unfocusedLabelColor = palette.textMid,
                 ),
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
@@ -222,12 +232,14 @@ fun LoginScreen(onLogin: () -> Unit) {
                 visualTransformation = PasswordVisualTransformation(),
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = Color(0xFF0A84FF),
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
-                    focusedContainerColor = Color(0xFF1C1C1E),
-                    unfocusedContainerColor = Color(0xFF1C1C1E),
-                    focusedTextColor = Color.White,
-                    unfocusedTextColor = Color.White,
+                    focusedBorderColor = palette.accent,
+                    unfocusedBorderColor = palette.divider,
+                    focusedContainerColor = palette.inputBg,
+                    unfocusedContainerColor = palette.inputBg,
+                    focusedTextColor = palette.textHigh,
+                    unfocusedTextColor = palette.textHigh,
+                    focusedLabelColor = palette.accent,
+                    unfocusedLabelColor = palette.textMid,
                 ),
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
@@ -244,7 +256,7 @@ fun LoginScreen(onLogin: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             Text(
                 "Criar Conta",
-                color = Color.White,
+                color = palette.textHigh,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 15.sp,
                 modifier = Modifier.clickable(onClick = onLogin),
@@ -254,22 +266,22 @@ fun LoginScreen(onLogin: () -> Unit) {
 }
 
 /**
- * Authentic Netflix profile selection screen:
- * - Balanced OLED grid with staggered spring entrance
- * - Snug, centered Liquid Glass "Gerenciar Perfis" pill
- * - Smooth, unmistakably visible Netflix launch sequence:
- *   selected avatar glides straight from its real screen coordinates to dead center,
- *   expands with ambient red glow + animated arc + spinner, then glides cleanly into Home.
+ * Authentic Netflix profile selection screen supporting all 3 BRPlay themes:
+ * - Balanced grid with staggered spring entrance
+ * - Snug, centered Liquid Glass action pills
+ * - Signature Netflix launch animation: selected avatar glides straight from its real
+ *   screen coordinates to dead center, expands with glowing arc + spinner, then glides
+ *   smoothly downward into the floating dock's Profile tab.
  */
 @Composable
 fun ProfilesScreen(
     profiles: List<Profile>,
-    glassOpacity: Int = 38,
+    glassOpacity: Int = 26,
     onPick: (Profile) -> Unit,
-    onCreate: () -> Unit,
     onNewAvatar: (String) -> Unit,
     onManage: () -> Unit,
 ) {
+    val palette = LocalBrPlayPalette.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     var picker by remember { mutableStateOf(false) }
@@ -287,12 +299,12 @@ fun ProfilesScreen(
 
     val gridAlpha by animateFloatAsState(
         targetValue = if (launchingProfile != null) 0f else 1f,
-        animationSpec = tween(260, easing = FastOutSlowInEasing),
+        animationSpec = tween(250, easing = FastOutSlowInEasing),
         label = "gridFadeOut",
     )
     val gridScale by animateFloatAsState(
         targetValue = if (launchingProfile != null) 0.90f else 1f,
-        animationSpec = tween(300, easing = FastOutSlowInEasing),
+        animationSpec = tween(280, easing = FastOutSlowInEasing),
         label = "gridScaleOut",
     )
 
@@ -301,11 +313,11 @@ fun ProfilesScreen(
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(palette.bg),
     ) {
         val rootWidthPx = with(density) { maxWidth.toPx() }
         val rootHeightPx = with(density) { maxHeight.toPx() }
-        val baseSizeDp = 120
+        val baseSizeDp = 122
         val baseSizePx = with(density) { baseSizeDp.dp.toPx() }
 
         fun triggerNetflixLaunch(profile: Profile) {
@@ -322,24 +334,24 @@ fun ProfilesScreen(
 
                 val centerX = rootWidthPx / 2f
                 val centerY = rootHeightPx / 2f - with(density) { 28.dp.toPx() }
-                val targetScale = (with(density) { 188.dp.toPx() } / baseSizePx).coerceIn(1.3f, 1.85f)
+                val targetScale = (with(density) { 190.dp.toPx() } / baseSizePx).coerceIn(1.3f, 1.85f)
 
                 // Phase 1: Smoothly glide & enlarge straight to dead center with ambient glow
-                launch { backdropFade.animateTo(1f, tween(360)) }
-                launch { animX.animateTo(centerX, spring(dampingRatio = 0.72f, stiffness = 200f)) }
-                launch { animY.animateTo(centerY, spring(dampingRatio = 0.72f, stiffness = 200f)) }
-                animScale.animateTo(targetScale, spring(dampingRatio = 0.66f, stiffness = 195f))
+                launch { backdropFade.animateTo(1f, tween(340)) }
+                launch { animX.animateTo(centerX, spring(dampingRatio = 0.72f, stiffness = 205f)) }
+                launch { animY.animateTo(centerY, spring(dampingRatio = 0.72f, stiffness = 205f)) }
+                animScale.animateTo(targetScale, spring(dampingRatio = 0.65f, stiffness = 195f))
 
-                // Authentic Netflix pause at center so user enjoys the glow + spinner
-                delay(620)
+                // Authentic Netflix pause at center
+                delay(580)
 
                 // Phase 2: Shrink & glide smoothly downward toward the Profile tab in the dock
                 launchPhase = 2
-                launch { backdropFade.animateTo(0f, tween(340)) }
-                launch { animX.animateTo(rootWidthPx - with(density) { 126.dp.toPx() }, tween(380, easing = FastOutSlowInEasing)) }
-                launch { animY.animateTo(rootHeightPx - with(density) { 54.dp.toPx() }, tween(380, easing = FastOutSlowInEasing)) }
-                launch { animScale.animateTo(0.20f, tween(380, easing = FastOutSlowInEasing)) }
-                animAlpha.animateTo(0f, tween(340, easing = LinearEasing))
+                launch { backdropFade.animateTo(0f, tween(320)) }
+                launch { animX.animateTo(rootWidthPx - with(density) { 126.dp.toPx() }, tween(360, easing = FastOutSlowInEasing)) }
+                launch { animY.animateTo(rootHeightPx - with(density) { 54.dp.toPx() }, tween(360, easing = FastOutSlowInEasing)) }
+                launch { animScale.animateTo(0.20f, tween(360, easing = FastOutSlowInEasing)) }
+                animAlpha.animateTo(0f, tween(320, easing = LinearEasing))
 
                 onPick(profile)
             }
@@ -368,7 +380,7 @@ fun ProfilesScreen(
             Spacer(Modifier.height(10.dp))
             Text(
                 "Quem está assistindo?",
-                color = TextHigh,
+                color = palette.textHigh,
                 fontSize = 28.sp,
                 fontWeight = FontWeight.ExtraBold,
             )
@@ -413,7 +425,7 @@ fun ProfilesScreen(
                                     )
                                     Text(
                                         p.name,
-                                        color = Color.White,
+                                        color = palette.textHigh,
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
@@ -433,7 +445,6 @@ fun ProfilesScreen(
 
             Spacer(Modifier.height(34.dp))
 
-            // Action row: snug centered pills — never stretched full-width or orphaned!
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -453,8 +464,8 @@ fun ProfilesScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(Icons.Filled.Add, "Novo perfil", tint = Color.White, modifier = Modifier.size(19.dp))
-                            Text("Novo Perfil", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Icon(Icons.Filled.Add, "Novo perfil", tint = palette.textHigh, modifier = Modifier.size(19.dp))
+                            Text("Novo Perfil", color = palette.textHigh, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -473,8 +484,8 @@ fun ProfilesScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Filled.Settings, "Gerenciar", tint = Color.White, modifier = Modifier.size(18.dp))
-                        Text("Gerenciar Perfis", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Filled.Settings, "Gerenciar", tint = palette.textHigh, modifier = Modifier.size(18.dp))
+                        Text("Gerenciar Perfis", color = palette.textHigh, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -497,11 +508,10 @@ fun ProfilesScreen(
             )
 
             Box(Modifier.fillMaxSize()) {
-                // Darkening ambient backdrop with soft Netflix red glow
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = backdropFade.value * 0.96f)),
+                        .background(palette.bg.copy(alpha = backdropFade.value * 0.96f)),
                 )
                 Box(
                     Modifier
@@ -510,7 +520,7 @@ fun ProfilesScreen(
                         .background(
                             Brush.radialGradient(
                                 colors = listOf(
-                                    RedNetflix.copy(alpha = 0.34f),
+                                    RedNetflix.copy(alpha = if (palette.isLight) 0.16f else 0.34f),
                                     Color.Transparent,
                                 ),
                                 center = Offset(rootWidthPx / 2f, rootHeightPx / 2f - 60f),
@@ -519,7 +529,6 @@ fun ProfilesScreen(
                         ),
                 )
 
-                // Gliding avatar + glowing animated halo ring
                 Box(
                     Modifier
                         .offset {
@@ -540,7 +549,7 @@ fun ProfilesScreen(
                     if (launchPhase == 1) {
                         Canvas(Modifier.fillMaxSize().graphicsLayer { scaleX = 1.18f; scaleY = 1.18f }) {
                             drawArc(
-                                color = RedNetflix.copy(alpha = 0.85f),
+                                color = RedNetflix.copy(alpha = 0.88f),
                                 startAngle = ringAngle,
                                 sweepAngle = 92f,
                                 useCenter = false,
@@ -563,19 +572,19 @@ fun ProfilesScreen(
                     exit = fadeOut(tween(180)),
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .padding(top = 256.dp),
+                        .padding(top = 258.dp),
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             profile.name,
-                            color = Color.White,
+                            color = palette.textHigh,
                             fontSize = 25.sp,
                             fontWeight = FontWeight.ExtraBold,
                         )
                         Spacer(Modifier.height(14.dp))
                         CircularProgressIndicator(
                             color = RedNetflix,
-                            trackColor = Color.White.copy(alpha = 0.16f),
+                            trackColor = palette.divider,
                             strokeWidth = 3.dp,
                             modifier = Modifier.size(32.dp),
                         )
@@ -589,11 +598,11 @@ fun ProfilesScreen(
         ModalBottomSheet(
             onDismissRequest = { picker = false },
             sheetState = rememberModalBottomSheetState(true),
-            containerColor = Color(0xFF141418),
+            containerColor = palette.surface,
         ) {
             Text(
                 "Escolha um avatar",
-                color = Color.White,
+                color = palette.textHigh,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
@@ -612,7 +621,7 @@ fun ProfilesScreen(
                         }
                         Text(
                             avatar.name,
-                            color = Color.White,
+                            color = palette.textHigh,
                             fontSize = 11.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -627,21 +636,22 @@ fun ProfilesScreen(
 
 @Composable
 private fun AddProfileTile(size: Int, glassOpacity: Int, onClick: () -> Unit) {
+    val palette = LocalBrPlayPalette.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         GlassSurface(
             modifier = Modifier
                 .size(size.dp)
                 .clickable(onClick = onClick),
-            shape = RoundedCornerShape((size * 0.22f).dp),
-            cornerRadius = (size * 0.22f).dp,
+            shape = RoundedCornerShape((size * 0.24f).dp),
+            cornerRadius = (size * 0.24f).dp,
             glassOpacity = glassOpacity,
             backdrop = null,
         ) {
-            Icon(Icons.Filled.Add, "Criar", tint = Color.White.copy(alpha = 0.88f), modifier = Modifier.size(42.dp))
+            Icon(Icons.Filled.Add, "Criar", tint = palette.textHigh, modifier = Modifier.size(42.dp))
         }
         Text(
             "Novo",
-            color = TextMid,
+            color = palette.textMid,
             fontSize = 16.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(top = 10.dp),

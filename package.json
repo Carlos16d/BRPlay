@@ -1,0 +1,12 @@
+{
+  "name": "brplay",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node preview-server.mjs",
+    "start": "node preview-server.mjs",
+    "build": "echo \"Native Android APK is built via GitHub Actions (.github/workflows/release-apk.yml)\"",
+    "lint": "node --check preview-server.mjs"
+  }
+}

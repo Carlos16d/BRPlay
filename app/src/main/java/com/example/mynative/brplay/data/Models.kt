@@ -3,6 +3,13 @@ package com.example.mynative.brplay.data
 import kotlinx.serialization.Serializable
 
 @Serializable
+enum class ThemeMode(val label: String, val desc: String) {
+    BLACK("Preto", "OLED profundo"),
+    LIGHT("Branco", "Claro estilo iOS"),
+    MIDNIGHT("Azul Noturno", "Azul quase preto"),
+}
+
+@Serializable
 data class Episode(
     val number: Int = 1,
     val title: String = "",
@@ -15,14 +22,16 @@ data class Episode(
     val magnetUri: String? = null,
     val season: Int = 1,
     val description: String = "",
-    val resolution: String = "HD",
-    val isDubbed: Boolean = false,
+    val resolution: String = "FHD",
+    val isDubbed: Boolean = true,
     val isSubtitled: Boolean = false,
 )
 
 @Serializable
 data class Movie(
     val id: String? = null,
+    val tmdbId: Long? = null,
+    val mediaType: String = "movie", // "movie" or "tv"
     val title: String = "",
     val imageUrl: String = "",
     val trailerUrl: String = "",
@@ -40,13 +49,14 @@ data class Movie(
     val alternativeNames: List<String> = emptyList(),
     val cast: List<String> = emptyList(),
     val country: String = "",
-    val resolution: String = "HD",
+    val resolution: String = "FHD",
     val isDubbed: Boolean = false,
     val isSubtitled: Boolean = true,
     val isNew: Boolean = false,
     val hasNewEpisodes: Boolean = false,
     val dubbingAdded: Boolean = false,
     val section: String = "Em Alta",
+    val pageName: String = "Home", // "Home", "Séries", "Filmes", "Novidades", or custom page
 )
 
 @Serializable
@@ -63,6 +73,13 @@ data class Banner(
 data class Carousel(val name: String, val movies: List<Movie> = emptyList())
 
 @Serializable
+data class PageDef(
+    val name: String,
+    val carousels: List<String> = emptyList(),
+    val isFixed: Boolean = false,
+)
+
+@Serializable
 data class AppData(
     val banner: Banner = Banner(),
     val carousels: List<Carousel> = listOf(
@@ -70,7 +87,15 @@ data class AppData(
         Carousel("Séries"),
         Carousel("Filmes"),
     ),
+    val pages: List<PageDef> = defaultPages(),
     val lastUpdated: Long = 0L,
+)
+
+fun defaultPages(): List<PageDef> = listOf(
+    PageDef("Home", listOf("Em Alta", "Populares", "Lançamentos"), isFixed = true),
+    PageDef("Séries", listOf("Séries", "Em Alta"), isFixed = true),
+    PageDef("Filmes", listOf("Filmes", "Em Alta"), isFixed = true),
+    PageDef("Novidades", listOf("Em breve", "Todo mundo assistindo", "Top 10 Séries", "Top 10 Filmes"), isFixed = true),
 )
 
 @Serializable
@@ -84,4 +109,16 @@ data class Profile(
     val audioLanguage: String = "pt-BR",
     val subtitleLanguage: String = "pt-BR",
     val isActive: Boolean = true,
+)
+
+data class TmdbPosterOption(
+    val url: String,
+    val lang: String, // "pt", "en", "es", "ja", or "none"
+    val voteAverage: Double = 0.0,
+)
+
+data class TmdbDetailedMeta(
+    val movie: Movie,
+    val seasonCount: Int = 0,
+    val seasonNumbers: List<Int> = emptyList(),
 )

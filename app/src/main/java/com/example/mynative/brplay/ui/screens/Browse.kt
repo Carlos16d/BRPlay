@@ -1,12 +1,14 @@
 package com.example.mynative.brplay.ui.screens
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -70,60 +72,72 @@ import com.example.mynative.brplay.ui.components.Badge
 import com.example.mynative.brplay.ui.components.GlassSurface
 import com.example.mynative.brplay.ui.components.MovieCard
 import com.example.mynative.brplay.ui.components.SectionHeader
-import com.example.mynative.brplay.ui.components.TopBlurHeader
-import com.example.mynative.brplay.ui.components.liquidBackdropSource
-import com.example.mynative.brplay.ui.components.rememberLiquidBackdropState
+import com.example.mynative.brplay.ui.theme.LocalBrPlayPalette
 import com.example.mynative.brplay.ui.theme.RedNetflix
-import com.example.mynative.brplay.ui.theme.TextHigh
-import com.example.mynative.brplay.ui.theme.TextMid
 
 private val NEWS_FILTERS = listOf("Em breve", "Todo mundo assistindo", "Top 10 Séries", "Top 10 Filmes")
 
 @Composable
 fun NewsScreen(
     movies: List<Movie>,
-    glassOpacity: Int = 38,
+    glassOpacity: Int = 26,
     onOpen: (Movie) -> Unit,
     onPlay: (Movie) -> Unit = onOpen,
     onCompactChange: (Boolean) -> Unit = {},
 ) {
+    val palette = LocalBrPlayPalette.current
     var activeFilter by remember { mutableStateOf(NEWS_FILTERS.first()) }
     val reminders = remember { mutableStateListOf<String>() }
     val listState = rememberLazyListState()
-    val newsBackdrop = rememberLiquidBackdropState()
 
     var prevIdx by remember { mutableIntStateOf(0) }
     var prevOff by remember { mutableIntStateOf(0) }
+    var headerVisible by remember { mutableStateOf(true) }
+
     val scrollKey by remember { derivedStateOf { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset } }
-    val headerScrolled by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 16 }
-    }
 
     LaunchedEffect(scrollKey) {
         val (idx, off) = scrollKey
-        if (idx == 0 && off < 60) onCompactChange(false)
-        else if (idx > prevIdx || (idx == prevIdx && off > prevOff + 12)) onCompactChange(true)
-        else if (idx < prevIdx || (idx == prevIdx && off < prevOff - 12)) onCompactChange(false)
+        val atTop = idx == 0 && off <= 8
+        val scrollingDown = idx > prevIdx || (idx == prevIdx && off > prevOff + 6)
+        val scrollingUp = idx < prevIdx || (idx == prevIdx && off < prevOff - 10)
+
+        when {
+            atTop -> {
+                headerVisible = true
+                onCompactChange(false)
+            }
+            scrollingDown -> {
+                headerVisible = false
+                onCompactChange(true)
+            }
+            scrollingUp -> {
+                headerVisible = true
+                onCompactChange(false)
+            }
+        }
         prevIdx = idx
         prevOff = off
     }
 
     val filtered = remember(movies, activeFilter) {
         when (activeFilter) {
-            "Em breve" -> movies.filter { it.isNew || it.hasNewEpisodes }.ifEmpty { movies }
-            "Top 10 Séries" -> movies.filter { it.episodes.isNotEmpty() || it.section.contains("Série", true) }.ifEmpty { movies }.take(10)
-            "Top 10 Filmes" -> movies.filter { it.episodes.isEmpty() || it.section.contains("Filme", true) }.ifEmpty { movies }.take(10)
+            "Em breve" -> movies.filter { it.isNew || it.hasNewEpisodes || it.pageName.equals("Novidades", true) }.ifEmpty { movies }
+            "Top 10 Séries" -> movies.filter { it.episodes.isNotEmpty() || it.mediaType == "tv" || it.section.contains("Série", true) }.ifEmpty { movies }.take(10)
+            "Top 10 Filmes" -> movies.filter { it.episodes.isEmpty() && it.mediaType != "tv" }.ifEmpty { movies }.take(10)
             else -> movies
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        // 1) Scrolling content recorded for real top blur header
+    Box(Modifier.fillMaxSize().background(palette.bg)) {
+        // Single-pass scrolling content (MainActivity records ONCE per frame — super fluid!)
         AnimatedContent(
             targetState = activeFilter,
             transitionSpec = {
-                (fadeIn(tween(240)) + slideInVertically(initialOffsetY = { it / 24 }, animationSpec = spring(dampingRatio = 0.85f, stiffness = 360f)))
-                    .togetherWith(fadeOut(tween(150)))
+                (fadeIn(tween(220)) + slideInVertically(
+                    initialOffsetY = { it / 28 },
+                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f),
+                )) togetherWith fadeOut(tween(140))
             },
             label = "newsTabContent",
         ) { tabFilter ->
@@ -132,11 +146,10 @@ fun NewsScreen(
                 contentPadding = PaddingValues(bottom = 128.dp),
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black)
-                    .liquidBackdropSource(newsBackdrop),
+                    .background(palette.bg),
             ) {
                 item {
-                    Box(Modifier.fillMaxWidth().statusBarsPadding().height(114.dp))
+                    Box(Modifier.fillMaxWidth().statusBarsPadding().height(110.dp))
                 }
 
                 if (filtered.isEmpty()) {
@@ -144,7 +157,7 @@ fun NewsScreen(
                         Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                             Text(
                                 "Nenhum título ainda. Adicione filmes e séries pelo Painel Admin.",
-                                color = TextMid,
+                                color = palette.textMid,
                                 fontSize = 15.sp,
                             )
                         }
@@ -163,11 +176,11 @@ fun NewsScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 10.dp)
                                 .clip(RoundedCornerShape(24.dp))
-                                .background(Color(0xFF141418))
-                                .border(0.75.dp, Color.White.copy(alpha = 0.11f), RoundedCornerShape(24.dp))
+                                .background(palette.card)
+                                .border(0.75.dp, palette.divider, RoundedCornerShape(24.dp))
                                 .clickable { onOpen(movie) },
                         ) {
-                            Box(Modifier.fillMaxWidth().height(236.dp).background(Color(0xFF1C1C22))) {
+                            Box(Modifier.fillMaxWidth().height(236.dp).background(palette.inputBg)) {
                                 if (movie.imageUrl.isNotBlank()) {
                                     AsyncImage(movie.imageUrl, movie.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                 }
@@ -175,28 +188,27 @@ fun NewsScreen(
                                     Modifier.fillMaxSize().background(
                                         Brush.verticalGradient(
                                             0.0f to Color.Transparent,
-                                            0.55f to Color.Black.copy(alpha = 0.12f),
-                                            1.0f to Color(0xFF141418),
+                                            0.56f to Color.Black.copy(alpha = 0.14f),
+                                            1.0f to palette.card,
                                         )
                                     )
                                 )
                                 if (tabFilter.startsWith("Top 10")) {
                                     Text(
                                         String.format("%02d", idx + 1),
-                                        color = Color.White.copy(alpha = 0.85f),
+                                        color = Color.White.copy(alpha = 0.90f),
                                         fontSize = 46.sp,
                                         fontWeight = FontWeight.Black,
                                         modifier = Modifier.align(Alignment.TopStart).padding(14.dp),
                                     )
                                 }
-                                // Crisp high-contrast play button circle
                                 Box(
                                     Modifier
                                         .size(62.dp)
                                         .align(Alignment.Center)
                                         .clip(CircleShape)
                                         .background(Color.Black.copy(alpha = 0.56f))
-                                        .border(1.4.dp, Color.White.copy(alpha = 0.90f), CircleShape)
+                                        .border(1.4.dp, Color.White.copy(alpha = 0.92f), CircleShape)
                                         .clickable { onPlay(movie) },
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -206,28 +218,31 @@ fun NewsScreen(
                                     Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp, vertical = 10.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    if (movie.resolution.isNotBlank()) Badge(movie.resolution.uppercase(), Color(0xFF0A84FF))
-                                    if (movie.year.isNotBlank()) Badge(movie.year, Color.White.copy(alpha = 0.20f))
+                                    if (movie.resolution.isNotBlank()) Badge(movie.resolution.uppercase(), palette.accent)
+                                    if (movie.year.isNotBlank()) Badge(movie.year, Color.Black.copy(alpha = 0.48f))
                                     if (movie.isDubbed) Badge("DUB", Color(0xFFE67E22))
                                     if (movie.isSubtitled) Badge("LEG", Color(0xFF8E44AD))
                                 }
                             }
 
                             Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(movie.title, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(movie.title, color = palette.textHigh, fontSize = 23.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 if (movie.description.isNotBlank()) {
-                                    Text(movie.description, color = Color(0xFFD1D1D6), fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                    Text(movie.description, color = palette.textMid, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Button(
                                         onClick = { onPlay(movie) },
                                         shape = CircleShape,
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color.White),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (palette.isLight) palette.textHigh else Color.White,
+                                        ),
                                         modifier = Modifier.height(44.dp),
                                     ) {
-                                        Icon(Icons.Filled.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(19.dp))
-                                        Text("Assistir", color = Color.Black, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
+                                        val fg = if (palette.isLight) Color.White else Color.Black
+                                        Icon(Icons.Filled.PlayArrow, null, tint = fg, modifier = Modifier.size(19.dp))
+                                        Text("Assistir", color = fg, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
                                     }
                                     GlassSurface(
                                         modifier = Modifier
@@ -237,7 +252,7 @@ fun NewsScreen(
                                             },
                                         shape = CircleShape,
                                         cornerRadius = 22.dp,
-                                        glassOpacity = if (saved) 75 else glassOpacity,
+                                        glassOpacity = if (saved) 68 else glassOpacity,
                                         backdrop = null,
                                     ) {
                                         Row(
@@ -248,12 +263,12 @@ fun NewsScreen(
                                             Icon(
                                                 if (saved) Icons.Filled.Check else Icons.Filled.Notifications,
                                                 null,
-                                                tint = if (saved) Color(0xFF30D158) else Color.White,
+                                                tint = if (saved) Color(0xFF30D158) else palette.textHigh,
                                                 modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = bellRotation },
                                             )
                                             Text(
                                                 if (saved) "Salvo" else "Avisar-me",
-                                                color = Color.White,
+                                                color = palette.textHigh,
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = 14.sp,
                                             )
@@ -267,27 +282,34 @@ fun NewsScreen(
             }
         }
 
-        // 2) Fixed pinned header with live blurred fade behind status bar & filter chips
-        TopBlurHeader(
-            backdrop = newsBackdrop,
-            glassOpacity = glassOpacity,
-            scrolled = headerScrolled,
+        // Instant scroll-hide header (disappears smoothly on ANY tiny downward scroll!)
+        AnimatedVisibility(
+            visible = headerVisible,
+            enter = fadeIn(tween(180)) + slideInVertically(initialOffsetY = { -it / 2 }, animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)),
+            exit = fadeOut(tween(130)) + slideOutVertically(targetOffsetY = { -it / 2 }, animationSpec = tween(150)),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             Column(
                 Modifier
                     .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to palette.bg.copy(alpha = 0.90f),
+                            0.78f to palette.bg.copy(alpha = 0.56f),
+                            1.0f to Color.Transparent,
+                        )
+                    )
                     .statusBarsPadding()
                     .padding(top = 8.dp, bottom = 14.dp),
             ) {
                 Text(
                     "Novidades",
-                    color = TextHigh,
+                    color = palette.textHigh,
                     fontSize = 28.sp,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(9.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp),
@@ -299,7 +321,7 @@ fun NewsScreen(
                                 Modifier
                                     .height(38.dp)
                                     .clip(CircleShape)
-                                    .background(Color.White)
+                                    .background(if (palette.isLight) palette.textHigh else Color.White)
                                     .clickable { activeFilter = label }
                                     .padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center,
@@ -308,7 +330,13 @@ fun NewsScreen(
                                     if (label == "Todo mundo assistindo") {
                                         Icon(Icons.Filled.Whatshot, null, tint = RedNetflix, modifier = Modifier.size(16.dp))
                                     }
-                                    Text(label, color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Text(
+                                        label,
+                                        color = if (palette.isLight) Color.White else Color.Black,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                    )
                                 }
                             }
                         } else {
@@ -317,12 +345,10 @@ fun NewsScreen(
                                 shape = CircleShape,
                                 cornerRadius = 19.dp,
                                 glassOpacity = glassOpacity,
-                                blurDp = 18.dp,
-                                refractionDp = 10.dp,
-                                backdrop = newsBackdrop,
+                                backdrop = null,
                             ) {
                                 Box(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-                                    Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text(label, color = palette.textHigh, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                 }
                             }
                         }
@@ -336,20 +362,22 @@ fun NewsScreen(
 @Composable
 fun SearchScreen(
     query: String,
-    glassOpacity: Int = 38,
+    glassOpacity: Int = 26,
     localResults: List<Movie>,
     tmdbResults: List<Movie>,
     onQuery: (String) -> Unit,
     onOpen: (Movie) -> Unit,
 ) {
+    val palette = LocalBrPlayPalette.current
+
     LazyColumn(
         contentPadding = PaddingValues(bottom = 128.dp),
-        modifier = Modifier.fillMaxSize().background(Color.Black).statusBarsPadding(),
+        modifier = Modifier.fillMaxSize().background(palette.bg).statusBarsPadding(),
     ) {
         item {
             Text(
                 "Buscar",
-                color = TextHigh,
+                color = palette.textHigh,
                 fontSize = 28.sp,
                 fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 6.dp),
@@ -371,17 +399,17 @@ fun SearchScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(Icons.Filled.Search, null, tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(21.dp))
+                    Icon(Icons.Filled.Search, null, tint = palette.textMid, modifier = Modifier.size(21.dp))
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         if (query.isEmpty()) {
-                            Text("Séries, filmes ou gêneros...", color = TextMid, fontSize = 15.5.sp)
+                            Text("Séries, filmes ou gêneros...", color = palette.textMid, fontSize = 15.5.sp)
                         }
                         BasicTextField(
                             value = query,
                             onValueChange = onQuery,
                             singleLine = true,
-                            textStyle = TextStyle(color = Color.White, fontSize = 15.5.sp),
-                            cursorBrush = SolidColor(Color(0xFF0A84FF)),
+                            textStyle = TextStyle(color = palette.textHigh, fontSize = 15.5.sp),
+                            cursorBrush = SolidColor(palette.accent),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -389,7 +417,7 @@ fun SearchScreen(
                         Icon(
                             Icons.Filled.Close,
                             "Limpar",
-                            tint = Color.White.copy(alpha = 0.7f),
+                            tint = palette.textMid,
                             modifier = Modifier.size(19.dp).clickable { onQuery("") },
                         )
                     }
@@ -416,7 +444,7 @@ fun SearchScreen(
             item {
                 Text(
                     "Nenhum resultado encontrado.",
-                    color = TextMid,
+                    color = palette.textMid,
                     fontSize = 15.sp,
                     modifier = Modifier.padding(24.dp),
                 )
@@ -426,7 +454,7 @@ fun SearchScreen(
             item {
                 Text(
                     "Digite o nome de um filme ou série para pesquisar.",
-                    color = TextMid,
+                    color = palette.textMid,
                     fontSize = 15.sp,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp),
                 )

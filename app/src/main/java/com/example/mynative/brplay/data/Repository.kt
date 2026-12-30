@@ -33,13 +33,15 @@ class CatalogRepository(context: Context) {
     val banner: Flow<Banner> = prefs.banner
     val glassOpacity: Flow<Int> = prefs.glassOpacity
     val activeProfileId: Flow<Long?> = prefs.activeProfileId
+    val themeMode: Flow<ThemeMode> = prefs.themeMode
+    val pages: Flow<List<PageDef>> = prefs.pages
 
-    val appData: Flow<AppData> = combine(movies, prefs.banner) { list, bannerValue ->
+    val appData: Flow<AppData> = combine(movies, prefs.banner, prefs.pages) { list, bannerValue, pageList ->
         val sections = list.groupBy { it.section.ifBlank { "Em Alta" } }
-        val order = listOf("Em Alta", "Séries", "Filmes", "Novidades")
+        val order = (listOf("Em Alta", "Séries", "Filmes", "Novidades") + pageList.flatMap { it.carousels }).distinct()
         val carousels = order.map { name -> Carousel(name, sections[name].orEmpty()) } +
             sections.filterKeys { it !in order }.map { (k, v) -> Carousel(k, v) }
-        AppData(banner = bannerValue, carousels = carousels)
+        AppData(banner = bannerValue, carousels = carousels, pages = pageList)
     }
 
     suspend fun ensureDefaults() {
@@ -56,13 +58,14 @@ class CatalogRepository(context: Context) {
         list.map { ProfileEntity(it.id, json.encodeToString(Profile.serializer(), it)) }
     )
 
-    suspend fun saveMovie(movie: Movie, section: String) {
-        val id = movie.id ?: "${section}-${movie.title.trim().lowercase().hashCode()}"
+    suspend fun saveMovie(movie: Movie, section: String, pageName: String = movie.pageName) {
+        val id = movie.id ?: "${pageName}-${section}-${movie.title.trim().lowercase().hashCode()}"
+        val saved = movie.copy(id = id, section = section, pageName = pageName)
         val entity = MovieEntity(
             id = id,
-            title = movie.title,
+            title = saved.title,
             section = section,
-            json = json.encodeToString(Movie.serializer(), movie.copy(id = id, section = section)),
+            json = json.encodeToString(Movie.serializer(), saved),
         )
         dao.upsertMovies(listOf(entity))
     }
@@ -71,16 +74,123 @@ class CatalogRepository(context: Context) {
     suspend fun setActiveProfile(id: Long?) = prefs.setActiveProfile(id)
     suspend fun setGlass(value: Int) = prefs.setGlassOpacity(value)
     suspend fun setBanner(banner: Banner) = prefs.setBanner(banner)
+    suspend fun setThemeMode(mode: ThemeMode) = prefs.setThemeMode(mode)
+    suspend fun setPages(list: List<PageDef>) = prefs.setPages(list)
 
-    suspend fun searchTmdb(query: String, section: String = "Em Alta"): List<Movie> {
+    suspend fun searchTmdb(query: String, section: String = "Em Alta", pageName: String = "Home"): List<Movie> {
         if (BuildConfig.TMDB_API_KEY.isBlank() || query.isBlank()) return emptyList()
         return runCatching {
             val body: ResponseBody = api.search(BuildConfig.TMDB_API_KEY, query)
             val response = json.decodeFromString(TmdbResponse.serializer(), body.string())
             response.results
-                .filter { !it.poster_path.isNullOrBlank() }
-                .take(20)
-                .map { Tmdb.itemToMovie(it, section) }
+                .filter { it.media_type == "movie" || it.media_type == "tv" }
+                .take(24)
+                .map { Tmdb.itemToMovie(it, section, pageName) }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun fetchTmdbPosters(mediaType: String, tmdbId: Long): List<TmdbPosterOption> {
+        if (BuildConfig.TMDB_API_KEY.isBlank() || tmdbId <= 0L) return emptyList()
+        val safeType = if (mediaType == "tv") "tv" else "movie"
+        return runCatching {
+            val body = api.images(safeType, tmdbId, BuildConfig.TMDB_API_KEY)
+            val resp = json.decodeFromString(TmdbImagesResponse.serializer(), body.string())
+            resp.posters
+                .filter { it.file_path.isNotBlank() }
+                .distinctBy { it.file_path }
+                .sortedWith(
+                    compareByDescending<TmdbImageItem> {
+                        when (it.iso_639_1) {
+                            "pt" -> 3
+                            null -> 2
+                            "en" -> 1
+                            else -> 0
+                        }
+                    }.thenByDescending { it.vote_average }
+                )
+                .take(48)
+                .mapNotNull { item ->
+                    val url = Tmdb.poster(item.file_path) ?: return@mapNotNull null
+                    TmdbPosterOption(
+                        url = url,
+                        lang = item.iso_639_1?.lowercase() ?: "none",
+                        voteAverage = item.vote_average,
+                    )
+                }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun fetchTmdbDetails(
+        mediaType: String,
+        tmdbId: Long,
+        posterUrl: String,
+        section: String,
+        pageName: String,
+    ): TmdbDetailedMeta? {
+        if (BuildConfig.TMDB_API_KEY.isBlank() || tmdbId <= 0L) return null
+        val safeType = if (mediaType == "tv") "tv" else "movie"
+        return runCatching {
+            val body = api.details(safeType, tmdbId, BuildConfig.TMDB_API_KEY)
+            val d = json.decodeFromString(TmdbDetailResponse.serializer(), body.string())
+            val date = d.release_date ?: d.first_air_date ?: ""
+            val title = (d.title ?: d.name ?: "Sem título").trim()
+            val orig = (d.original_title ?: d.original_name)?.trim().orEmpty()
+            val trailer = d.videos?.results
+                ?.firstOrNull { it.site.equals("YouTube", true) && it.type.equals("Trailer", true) }
+                ?.let { "https://www.youtube.com/watch?v=${it.key}" }
+                ?: ""
+            val country = d.production_countries.firstOrNull()?.name
+                ?: d.origin_country.firstOrNull().orEmpty()
+            val seasonNums = d.seasons
+                .map { it.season_number }
+                .filter { it >= 1 }
+                .sorted()
+            val movie = Movie(
+                id = "tmdb-$safeType-${d.id}",
+                tmdbId = d.id,
+                mediaType = safeType,
+                title = title,
+                alternativeNames = if (orig.isNotBlank() && orig != title) listOf(orig) else emptyList(),
+                imageUrl = posterUrl.ifBlank { Tmdb.poster(d.poster_path).orEmpty() },
+                trailerUrl = trailer,
+                genre = d.genres.joinToString(", ") { it.name },
+                rating = if (d.vote_average > 0) String.format("%.1f", d.vote_average) else "",
+                year = date.takeIf { it.length >= 4 }?.take(4).orEmpty(),
+                description = d.overview,
+                cast = d.credits?.cast?.take(8)?.map { it.name } ?: emptyList(),
+                country = country,
+                resolution = "FHD",
+                isDubbed = true,
+                isSubtitled = true,
+                section = section,
+                pageName = pageName,
+            )
+            TmdbDetailedMeta(
+                movie = movie,
+                seasonCount = d.number_of_seasons.coerceAtLeast(seasonNums.size),
+                seasonNumbers = seasonNums,
+            )
+        }.getOrNull()
+    }
+
+    suspend fun fetchTmdbSeasonEpisodes(tmdbId: Long, seasonNumber: Int): List<Episode> {
+        if (BuildConfig.TMDB_API_KEY.isBlank() || tmdbId <= 0L || seasonNumber < 0) return emptyList()
+        return runCatching {
+            val body = api.season(tmdbId, seasonNumber, BuildConfig.TMDB_API_KEY)
+            val resp = json.decodeFromString(TmdbSeasonResponse.serializer(), body.string())
+            resp.episodes.map { ep ->
+                Episode(
+                    season = ep.season_number.takeIf { it > 0 } ?: seasonNumber,
+                    number = ep.episode_number,
+                    title = ep.name.ifBlank { "Episódio ${ep.episode_number}" },
+                    description = ep.overview,
+                    duration = ep.runtime?.let { "${it}m" }.orEmpty(),
+                    coverUrl = Tmdb.still(ep.still_path).orEmpty(),
+                    resolution = "FHD",
+                    isDubbed = true,
+                    isSubtitled = true,
+                )
+            }
         }.getOrDefault(emptyList())
     }
 }
