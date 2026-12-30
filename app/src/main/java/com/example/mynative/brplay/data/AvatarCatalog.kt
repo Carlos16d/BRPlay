@@ -276,3 +276,5 @@ object AvatarCatalog {
     NetflixAvatar(261, "Cosmo", "avatar_261_cosmo.webp", "file:///android_asset/avatars/netflix/avatar_261_cosmo.webp"),
     NetflixAvatar(262, "House", "avatar_262_house.webp", "file:///android_asset/avatars/netflix/avatar_262_house.webp"),
 )
+
+}
