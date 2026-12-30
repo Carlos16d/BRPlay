@@ -1,173 +1,358 @@
-name: Build Native BRPlay APK
+name: Build Release APK
 
 on:
   push:
-    branches: [main]
-    tags: ['v*']
+    branches:
+      - main
+    tags:
+      - 'v*'
   workflow_dispatch:
-    inputs:
-      publish_release:
-        description: "Publicar o .apk em GitHub Releases"
-        type: boolean
-        default: true
-  workflow_call:
-    inputs:
-      mode:
-        description: "release (assinado) | debug (teste)"
-        type: string
-        default: release
-      publish_release:
-        description: "Publicar o .apk em GitHub Releases"
-        type: boolean
-        default: true
-    secrets:
-      KEYSTORE_BASE64:
-        required: false
-      KEYSTORE_PASSWORD:
-        required: false
-      KEY_ALIAS:
-        required: false
-      KEY_PASSWORD:
-        required: false
-      TMDB_API_KEY:
-        required: false
 
 permissions:
   contents: write
 
-env:
-  MODE: ${{ inputs.mode || 'release' }}
-  PUBLISH: ${{ inputs.publish_release != false }}
-
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    env:
+      HAS_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' }}
+
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Java 17
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
+          distribution: 'temurin'
           java-version: '17'
 
-      - name: Gradle 8.9
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 8.9
-
-      - name: Android SDK
+      - name: Setup Android SDK
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
           SDKMANAGER=$(command -v sdkmanager || ls "${SDK_ROOT}"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | tail -n 1)
-          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-          echo "${SDK_ROOT}/platform-tools" >> "$GITHUB_PATH"
-          echo "${SDK_ROOT}/build-tools/34.0.0" >> "$GITHUB_PATH"
 
-      - name: Version metadata
+      - name: Compute version metadata
         id: version
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            VERSION_NAME="${GITHUB_REF_NAME#v}"
-            TAG="${GITHUB_REF_NAME}"
-          elif [[ "${MODE}" == "debug" ]]; then
-            VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}-debug"
-            TAG="v1.0.${GITHUB_RUN_NUMBER}-debug"
+            RAW_TAG="${GITHUB_REF_NAME}"
+            VERSION_NAME="${RAW_TAG#v}"
           else
             VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}"
-            TAG="v${VERSION_NAME}"
+            RAW_TAG="v${VERSION_NAME}"
           fi
+          echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
           echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
-      - name: Aviso de chave TMDB ausente
+      - name: Install web dependencies & build Vite bundle
         env:
-          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-        if: ${{ env.TMDB_API_KEY == '' }}
-        run: echo "::warning::Secret TMDB_API_KEY ausente; a busca TMDB fica desativada neste APK."
+          VITE_TMDB_API_KEY: ${{ secrets.VITE_TMDB_API_KEY }}
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
 
-      - name: Validar e preparar keystore release
-        if: ${{ env.MODE == 'release' }}
+      - name: Generate Android project with Capacitor 6
+        run: |
+          npm install --no-save --no-audit --no-fund @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          rm -rf android
+          npx cap add android
+          npx cap sync android
+
+      - name: Configure Android edge-to-edge (transparent notch + gesture bar + cleartext)
+        run: |
+          python3 - << 'PY'
+          from pathlib import Path
+
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          manifest = manifest_path.read_text(encoding="utf-8")
+          if 'android:usesCleartextTraffic=' not in manifest:
+              manifest = manifest.replace(
+                  '<application',
+                  '<application\n        android:usesCleartextTraffic="true"',
+                  1,
+              )
+          manifest_path.write_text(manifest, encoding="utf-8")
+
+          styles_path = Path("android/app/src/main/res/values/styles.xml")
+          if styles_path.exists():
+              styles = """<?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+                  <item name="colorPrimary">#000000</item>
+                  <item name="colorPrimaryDark">#000000</item>
+                  <item name="colorAccent">#0A84FF</item>
+                  <item name="android:windowBackground">#000000</item>
+                  <item name="android:statusBarColor">@android:color/transparent</item>
+                  <item name="android:navigationBarColor">@android:color/transparent</item>
+                  <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+                  <item name="android:enforceStatusBarContrast">false</item>
+                  <item name="android:enforceNavigationBarContrast">false</item>
+              </style>
+
+              <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
+                  <item name="windowActionBar">false</item>
+                  <item name="windowNoTitle">true</item>
+                  <item name="android:background">@null</item>
+                  <item name="android:windowBackground">#000000</item>
+                  <item name="android:statusBarColor">@android:color/transparent</item>
+                  <item name="android:navigationBarColor">@android:color/transparent</item>
+                  <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+                  <item name="android:enforceStatusBarContrast">false</item>
+                  <item name="android:enforceNavigationBarContrast">false</item>
+              </style>
+
+              <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+                  <item name="android:background">#000000</item>
+                  <item name="android:statusBarColor">@android:color/transparent</item>
+                  <item name="android:navigationBarColor">@android:color/transparent</item>
+                  <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+                  <item name="android:enforceStatusBarContrast">false</item>
+                  <item name="android:enforceNavigationBarContrast">false</item>
+              </style>
+          </resources>
+          """
+              styles_path.write_text(styles, encoding="utf-8")
+
+          # Patch MainActivity.java for true Android edge-to-edge, hidden gesture bar, and real --safe-top injection
+          main_activities = list(Path("android/app/src/main/java").rglob("MainActivity.java"))
+          if main_activities:
+              ma = main_activities[0]
+              pkg_line = next(
+                  (line for line in ma.read_text(encoding="utf-8").splitlines() if line.startswith("package ")),
+                  "package com.example.mynative.brplay;",
+              )
+              java_code = f"""{pkg_line}
+
+          import android.graphics.Color;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.view.Window;
+          import android.view.WindowManager;
+          import androidx.core.view.ViewCompat;
+          import androidx.core.view.WindowCompat;
+          import androidx.core.view.WindowInsetsCompat;
+          import androidx.core.view.WindowInsetsControllerCompat;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {{
+              private int lastTopDp = 0;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {{
+                  super.onCreate(savedInstanceState);
+                  applyEdgeToEdge();
+                  setupInsetBridge();
+              }}
+
+              @Override
+              public void onResume() {{
+                  super.onResume();
+                  applyEdgeToEdge();
+                  injectSafeTop(lastTopDp);
+              }}
+
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {{
+                  super.onWindowFocusChanged(hasFocus);
+                  if (hasFocus) {{
+                      applyEdgeToEdge();
+                      injectSafeTop(lastTopDp);
+                  }}
+              }}
+
+              private void setupInsetBridge() {{
+                  View decor = getWindow().getDecorView();
+                  ViewCompat.setOnApplyWindowInsetsListener(decor, (v, insets) -> {{
+                      int topPx = insets.getInsets(
+                          WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.displayCutout()
+                      ).top;
+                      float density = getResources().getDisplayMetrics().density;
+                      int topDp = Math.round(topPx / (density > 0f ? density : 1f));
+                      lastTopDp = topDp;
+                      injectSafeTop(topDp);
+                      return insets;
+                  }});
+                  decor.post(() -> {{
+                      WindowInsetsCompat rootInsets = ViewCompat.getRootWindowInsets(decor);
+                      if (rootInsets != null) {{
+                          int topPx = rootInsets.getInsets(
+                              WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.displayCutout()
+                          ).top;
+                          float density = getResources().getDisplayMetrics().density;
+                          int topDp = Math.round(topPx / (density > 0f ? density : 1f));
+                          lastTopDp = topDp;
+                          injectSafeTop(topDp);
+                      }}
+                      ViewCompat.requestApplyInsets(decor);
+                  }});
+              }}
+
+              private void injectSafeTop(int topDp) {{
+                  if (getBridge() != null && getBridge().getWebView() != null) {{
+                      final String js =
+                          "document.documentElement.style.setProperty('--safe-top','" + topDp + "px');";
+                      getBridge().getWebView().post(() -> {{
+                          getBridge().getWebView().setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                          getBridge().getWebView().evaluateJavascript(js, null);
+                      }});
+                  }}
+              }}
+
+              @SuppressWarnings("deprecation")
+              private void applyEdgeToEdge() {{
+                  Window window = getWindow();
+                  WindowCompat.setDecorFitsSystemWindows(window, false);
+                  window.setStatusBarColor(Color.TRANSPARENT);
+                  window.setNavigationBarColor(Color.TRANSPARENT);
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {{
+                      WindowManager.LayoutParams lp = window.getAttributes();
+                      lp.layoutInDisplayCutoutMode =
+                          WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                      window.setAttributes(lp);
+                  }}
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {{
+                      window.setStatusBarContrastEnforced(false);
+                      window.setNavigationBarContrastEnforced(false);
+                  }}
+
+                  View decor = window.getDecorView();
+                  int legacyFlags =
+                      View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                          | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                          | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                          | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+                  decor.setSystemUiVisibility(legacyFlags);
+
+                  WindowInsetsControllerCompat controller =
+                      WindowCompat.getInsetsController(window, decor);
+                  if (controller != null) {{
+                      controller.setAppearanceLightStatusBars(false);
+                      controller.setAppearanceLightNavigationBars(false);
+                      controller.setSystemBarsBehavior(
+                          WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                      );
+                      controller.hide(WindowInsetsCompat.Type.navigationBars());
+                  }}
+
+                  decor.post(() -> {{
+                      WindowInsetsControllerCompat postCtrl =
+                          WindowCompat.getInsetsController(window, decor);
+                      if (postCtrl != null) {{
+                          postCtrl.setSystemBarsBehavior(
+                              WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                          );
+                          postCtrl.hide(WindowInsetsCompat.Type.navigationBars());
+                      }}
+                  }});
+              }}
+          }}
+          """
+              ma.write_text(java_code, encoding="utf-8")
+              print("Patched MainActivity.java:", ma)
+          PY
+
+      - name: Decode permanent release keystore (if configured)
+        if: env.HAS_KEYSTORE == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.jks
+
+      - name: Warn if release keystore secrets are missing
+        if: env.HAS_KEYSTORE != 'true'
+        run: |
+          echo "::warning::Secrets de assinatura (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD) não configurados. Usando assinatura debug temporária — configure os secrets para garantir que toda nova versão instale por cima sem erro de assinatura."
+
+      - name: Patch Gradle versionCode, versionName, and signing config
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          python3 - << 'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          gradle_path = Path("android/app/build.gradle")
+          content = gradle_path.read_text(encoding="utf-8")
+
+          version_code = os.environ["VERSION_CODE"]
+          version_name = os.environ["VERSION_NAME"]
+          has_keystore = os.environ.get("HAS_KEYSTORE") == "true"
+
+          content = re.sub(r'versionCode\s+\d+', f'versionCode {version_code}', content, count=1)
+          content = re.sub(r'versionName\s+"[^"]*"', f'versionName "{version_name}"', content, count=1)
+
+          if has_keystore:
+              signing_block = """    signingConfigs {
+              release {
+                  storeFile file("release.jks")
+                  storePassword System.getenv("KEYSTORE_PASSWORD")
+                  keyAlias System.getenv("KEY_ALIAS")
+                  keyPassword System.getenv("KEY_PASSWORD")
+              }
+          }
+          buildTypes {"""
+              content = content.replace("buildTypes {", signing_block, 1)
+              content = re.sub(
+                  r'(release\s*\{[^}]*minifyEnabled\s+\w+)',
+                  r'\1\n            signingConfig signingConfigs.release',
+                  content,
+                  count=1,
+              )
+          else:
+              content = re.sub(
+                  r'(release\s*\{[^}]*minifyEnabled\s+\w+)',
+                  r'\1\n            signingConfig signingConfigs.debug',
+                  content,
+                  count=1,
+              )
+
+          gradle_path.write_text(content, encoding="utf-8")
+          PY
+
+      - name: Build signed release APK
+        env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          set -e
-          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
-            if [ -z "${!name}" ]; then echo "::error::Secret $name ausente; a release não assinada não instala por cima."; exit 1; fi
-          done
-          mkdir -p app
-          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n\t' | base64 -d > app/release.jks
-          echo "KS_STORE_FILE=app/release.jks" >> "$GITHUB_ENV"
-          keytool -list -v -keystore app/release.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" | head -8
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
 
-      - name: Build APK Gradle nativo
+      - name: Prepare raw APK (no zip)
         env:
-          VERSION_CODE: ${{ steps.version.outputs.code }}
-          VERSION_NAME: ${{ steps.version.outputs.name }}
-          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-          KS_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KS_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KS_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          if [ "${MODE}" = "release" ]; then
-            gradle :app:assembleRelease --no-daemon --stacktrace
-          else
-            gradle :app:assembleDebug --no-daemon --stacktrace
-          fi
-
-      - name: Validar e expor APK solto
-        id: apk
-        env:
-          MODE: ${{ env.MODE }}
           VERSION_NAME: ${{ steps.version.outputs.name }}
         run: |
-          set -e
-          if [ "${MODE}" = "release" ]; then
-            APK_SRC=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          else
-            APK_SRC=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
-          fi
-          test -n "$APK_SRC"
-          echo "APK_SRC=${APK_SRC}" >> "$GITHUB_ENV"
-          aapt dump badging "$APK_SRC" | grep -E "^package:|versionCode|versionName|application-label:"
-          if [ "${MODE}" = "release" ]; then
-            apksigner verify --verbose --print-certs "$APK_SRC" | tee /tmp/apk-verify.txt
-            grep -q "Signer #1 certificate DN" /tmp/apk-verify.txt || { echo "::error::APK release sem assinatura válida."; exit 1; }
-          fi
           mkdir -p dist-apk
-          if [ "${MODE}" = "release" ]; then
-            OUT="dist-apk/BRPlay-v${VERSION_NAME}.apk"
-          else
-            OUT="dist-apk/BRPlay-debug-v${VERSION_NAME}.apk"
-          fi
-          cp "$APK_SRC" "$OUT"
-          echo "path=${OUT}" >> "$GITHUB_OUTPUT"
-          ls -lh "$OUT"
+          APK_SRC=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          test -n "$APK_SRC"
+          cp "$APK_SRC" "dist-apk/BRPlay-v${VERSION_NAME}.apk"
+          ls -lh "dist-apk/BRPlay-v${VERSION_NAME}.apk"
 
-      - name: Subir APK como artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: BRPlay-Native-APK
-          path: ${{ steps.apk.outputs.path }}
-          if-no-files-found: error
-
-      - name: Publicar .apk direto em Release
-        if: ${{ env.MODE == 'release' && env.PUBLISH == 'true' }}
+      - name: Publish raw APK to GitHub Release (without zip)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           name: BRPlay ${{ steps.version.outputs.tag }}
           body: |
-            **BRPlay nativo (Kotlin + Jetpack Compose + Media3)** — versionCode ${{ steps.version.outputs.code }}.
+            Release automática do **BRPlay ${{ steps.version.outputs.tag }}** (`versionCode ${{ steps.version.outputs.code }}`).
 
-            Baixe o `.apk` abaixo. É o APK direto, sem `.zip`; instale por cima mantendo a mesma assinatura.
-          files: ${{ steps.apk.outputs.path }}
+            Baixe o arquivo `.apk` diretamente abaixo (sem `.zip`) e instale no Android.
+          files: dist-apk/BRPlay-v${{ steps.version.outputs.name }}.apk
           generate_release_notes: false
