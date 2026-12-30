@@ -20,7 +20,17 @@ on:
         description: "Publicar o .apk em GitHub Releases"
         type: boolean
         default: true
-    secrets: inherit
+    secrets:
+      KEYSTORE_BASE64:
+        required: false
+      KEYSTORE_PASSWORD:
+        required: false
+      KEY_ALIAS:
+        required: false
+      KEY_PASSWORD:
+        required: false
+      TMDB_API_KEY:
+        required: false
 
 permissions:
   contents: write
@@ -32,6 +42,8 @@ env:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    env:
+      TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -41,7 +53,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
       - name: Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -75,8 +86,6 @@ jobs:
           echo "code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Aviso de chave TMDB ausente
-        env:
-          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
         if: ${{ env.TMDB_API_KEY == '' }}
         run: echo "::warning::Secret TMDB_API_KEY ausente; a busca TMDB fica desativada neste APK."
 
