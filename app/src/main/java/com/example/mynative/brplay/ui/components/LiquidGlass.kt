@@ -34,10 +34,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -58,9 +56,11 @@ import com.example.mynative.brplay.ui.theme.LocalBrPlayPalette
 import kotlin.math.roundToInt
 
 /**
- * Real-time GPU Liquid Glass engine modeled closely after:
- * - CNDY1390/liquid-glass-surfaces (glass.cndy.dev): G2-continuous squircle SDF,
- *   lensing refraction along the rim, crisp optical sheen, interactive droplet physics.
+ * Real-time GPU Liquid Glass engine ported closely from:
+ * - CNDY1390/liquid-glass-surfaces (glass.cndy.dev):
+ *   G2-continuous superellipse SDF, curved dome Snell refraction,
+ *   chromatic RGB dispersion at the curved rim, crisp Fresnel specular highlights,
+ *   and crystal-clear transparency (minimal flat frosting so posters refract vividly).
  */
 class LiquidBackdropState(
     val layer: GraphicsLayer,
@@ -93,6 +93,14 @@ fun Modifier.liquidBackdropSource(state: LiquidBackdropState): Modifier = this
         drawLayer(state.layer)
     }
 
+/**
+ * CNDY1390 / glass.cndy.dev inspired AGSL refraction shader:
+ * - True G2-continuous squircle SDF
+ * - Curved dome bezel height profile using Snell-like radial displacement
+ * - Edge-only chromatic dispersion (R/G/B bend at slightly different angles)
+ * - Crisp top-left specular Fresnel glint + subtle bottom bounce reflection
+ * - Clear vibrancy boost without muddy gray overlay
+ */
 private const val LIQUID_GLASS_AGSL = """
 uniform shader content;
 uniform float2 uSize;
@@ -102,11 +110,10 @@ uniform float uDispersion;
 uniform float uHighlight;
 uniform float4 uTint;
 
-// G2-continuous rounded box SDF approximation matching CNDY1390/liquid-glass-surfaces
-float sdCapsuleG2(float2 p, float2 b, float r) {
+float sdSquircle(float2 p, float2 b, float r) {
     float2 q = abs(p) - b + float2(r);
     float2 mq = max(q, float2(0.0));
-    float pNorm = 2.8;
+    float pNorm = 2.6;
     float cornerDist = pow(pow(mq.x + 0.0001, pNorm) + pow(mq.y + 0.0001, pNorm), 1.0 / pNorm);
     return cornerDist + min(max(q.x, q.y), 0.0) - r;
 }
@@ -117,54 +124,79 @@ half4 main(float2 fragCoord) {
     float r = clamp(uCornerRadius, 1.0, maxR);
     float2 p = fragCoord - halfSize;
 
-    float d = sdCapsuleG2(p, halfSize, r);
+    float d = sdSquircle(p, halfSize, r);
 
-    // Outward normal from SDF gradient
-    float eps = 1.5;
-    float gx = sdCapsuleG2(p + float2(eps, 0.0), halfSize, r) - sdCapsuleG2(p - float2(eps, 0.0), halfSize, r);
-    float gy = sdCapsuleG2(p + float2(0.0, eps), halfSize, r) - sdCapsuleG2(p - float2(0.0, eps), halfSize, r);
+    // Outward SDF gradient normal
+    float eps = 1.25;
+    float gx = sdSquircle(p + float2(eps, 0.0), halfSize, r) - sdSquircle(p - float2(eps, 0.0), halfSize, r);
+    float gy = sdSquircle(p + float2(0.0, eps), halfSize, r) - sdSquircle(p - float2(0.0, eps), halfSize, r);
     float2 g = float2(gx, gy);
     float gLen = length(g);
     float2 n = gLen > 0.0001 ? (g / gLen) : float2(0.0, -1.0);
 
-    // Convex curved meniscus refraction bending background clearly along the bezel
-    float edgeWidth = clamp(min(uSize.x, uSize.y) * 0.48, 18.0, 52.0);
-    float t = clamp((d + edgeWidth) / edgeWidth, 0.0, 1.0);
-    float meniscus = t * t * (3.0 - 2.0 * t);
-    float lensProfile = pow(meniscus, 1.55);
+    // Curved meniscus dome thickness profile (strong bending near rim, smooth magnifying center)
+    float bezel = clamp(min(uSize.x, uSize.y) * 0.44, 14.0, 44.0);
+    float t = clamp((d + bezel) / bezel, 0.0, 1.0);
+    float dome = 1.0 - sqrt(max(0.0, 1.0 - t * t));
+    float slope = dome * dome * (3.0 - 2.0 * dome);
 
-    // Subtle interior magnification near center so glass feels thick & curved
-    float2 centerPull = -p * 0.018 * (1.0 - lensProfile);
-    float2 refractOffset = -n * lensProfile * uRefraction + centerPull;
-    float2 dispOffset = -n * lensProfile * uDispersion;
+    // Interior gentle convex magnification so underlying art bends optically like real glass
+    float2 lensMagnify = -p * 0.022 * (1.0 - slope);
+    float2 refractVec = -n * slope * uRefraction + lensMagnify;
+    float2 dispVec = -n * slope * uDispersion;
 
-    float2 uvBase = clamp(fragCoord + refractOffset, float2(0.0), uSize);
-    float2 uvR = clamp(fragCoord + refractOffset + dispOffset, float2(0.0), uSize);
-    float2 uvB = clamp(fragCoord + refractOffset - dispOffset, float2(0.0), uSize);
+    float2 uvG = clamp(fragCoord + refractVec, float2(0.0), uSize);
+    float2 uvR = clamp(fragCoord + refractVec + dispVec, float2(0.0), uSize);
+    float2 uvB = clamp(fragCoord + refractVec - dispVec, float2(0.0), uSize);
 
-    half4 cG = content.eval(uvBase);
-    half cR = content.eval(uvR).r;
-    half cB = content.eval(uvB).b;
-    half3 rgb = half3(cR, cG.g, cB);
+    half4 sG = content.eval(uvG);
+    half sR = content.eval(uvR).r;
+    half sB = content.eval(uvB).b;
+    half3 rgb = half3(sR, sG.g, sB);
 
-    // Apple vibrancy boost so colors glow richly through clear glass
+    // Optical saturation boost matching iOS Liquid Glass vibrancy
     half luma = dot(rgb, half3(0.2126, 0.7152, 0.0722));
-    rgb = mix(half3(luma), rgb, half(1.28));
+    rgb = mix(half3(luma), rgb, half(1.32));
 
-    // Gentle theme glass tint (never muddy grey!)
+    // Delicate theme glass tint (keeps posters vivid & crystal clear)
     rgb = mix(rgb, half3(uTint.rgb), half(uTint.a));
 
-    // Sharp Fresnel specular rim highlight along top-left & softer bounce on bottom-right
-    float rim = smoothstep(-2.6, -0.35, d) * (1.0 - smoothstep(-0.35, 0.85, d));
-    float topLeft = clamp(dot(n, normalize(float2(-0.45, -0.89))), 0.0, 1.0);
-    float botRight = clamp(dot(n, normalize(float2(0.45, 0.89))), 0.0, 1.0);
-    float spec = rim * (0.22 + 0.82 * topLeft + 0.44 * botRight) * uHighlight;
+    // Razor-sharp Fresnel specular edge + curved inner glass sheen
+    float outerRim = smoothstep(-2.2, -0.3, d) * (1.0 - smoothstep(-0.3, 0.9, d));
+    float topLight = clamp(dot(n, normalize(float2(-0.38, -0.92))), 0.0, 1.0);
+    float botBounce = clamp(dot(n, normalize(float2(0.38, 0.92))), 0.0, 1.0);
+    float spec = outerRim * (0.18 + 0.88 * topLight + 0.42 * botBounce) * uHighlight;
 
-    // Subtle internal glass band reflection near top edge
-    float band = smoothstep(-edgeWidth * 0.85, -edgeWidth * 0.15, d) * clamp(-n.y, 0.0, 1.0) * 0.085 * uHighlight;
+    // Subtle caustic band just inside the upper glass meniscus
+    float innerSheen = smoothstep(-bezel * 0.8, -bezel * 0.14, d) * clamp(-n.y, 0.0, 1.0) * 0.095 * uHighlight;
+    // Delicate prismatic sparkle right along the bezel crest
+    float prismGlow = slope * outerRim * 0.08 * uHighlight;
+    rgb += half3(spec + innerSheen + prismGlow, spec + innerSheen, spec + innerSheen + prismGlow * 1.15);
 
-    rgb += half3(spec + band);
     return half4(clamp(rgb, half3(0.0), half3(1.0)), half(1.0));
+}
+"""
+
+/**
+ * Progressive feathered top blur AGSL shader.
+ * Outputs PREMULTIPLIED alpha fading smoothly from 1.0 at top to 0.0 at bottom
+ * using a cubic smoothstep curve — ZERO DstIn bugs, ZERO straight horizontal line!
+ */
+private const val FEATHERED_TOP_BLUR_AGSL = """
+uniform shader content;
+uniform float2 uSize;
+uniform float4 uFadeTint;
+
+half4 main(float2 fragCoord) {
+    float v = clamp(fragCoord.y / max(uSize.y, 1.0), 0.0, 1.0);
+    // Smooth eased dissolve: dense near status bar, vanishing organically downward
+    float inv = 1.0 - v;
+    float mask = inv * inv * (3.0 - 2.0 * inv);
+    mask = pow(mask, 1.65);
+
+    half4 src = content.eval(clamp(fragCoord, float2(0.0), uSize));
+    half3 blended = mix(src.rgb, half3(uFadeTint.rgb), half(uFadeTint.a * mask));
+    return half4(blended * half(mask), half(mask));
 }
 """
 
@@ -189,17 +221,34 @@ private fun createLiquidShaderEffect(
     tint: Color,
     tintAlpha: Float,
 ): RenderEffect {
-    val safeBlur = blurPx.coerceAtLeast(1f)
+    val safeBlur = blurPx.coerceAtLeast(0.5f)
     shader.setFloatUniform("uSize", width.coerceAtLeast(2f), height.coerceAtLeast(2f))
     shader.setFloatUniform("uCornerRadius", cornerRadiusPx.coerceAtLeast(1f))
     shader.setFloatUniform("uRefraction", refractionPx)
     shader.setFloatUniform("uDispersion", dispersionPx)
     shader.setFloatUniform("uHighlight", highlight)
-    shader.setFloatUniform("uTint", tint.red, tint.green, tint.blue, tintAlpha.coerceIn(0f, 0.85f))
+    shader.setFloatUniform("uTint", tint.red, tint.green, tint.blue, tintAlpha.coerceIn(0f, 0.72f))
 
     val blur = AndroidRenderEffect.createBlurEffect(safeBlur, safeBlur, Shader.TileMode.CLAMP)
     val lens = AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
     return AndroidRenderEffect.createChainEffect(lens, blur).asComposeRenderEffect()
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun createFeatheredTopEffect(
+    shader: RuntimeShader,
+    width: Float,
+    height: Float,
+    blurPx: Float,
+    tint: Color,
+    tintAlpha: Float,
+): RenderEffect {
+    val safeBlur = blurPx.coerceAtLeast(1f)
+    shader.setFloatUniform("uSize", width.coerceAtLeast(2f), height.coerceAtLeast(2f))
+    shader.setFloatUniform("uFadeTint", tint.red, tint.green, tint.blue, tintAlpha.coerceIn(0f, 1f))
+    val blur = AndroidRenderEffect.createBlurEffect(safeBlur, safeBlur, Shader.TileMode.CLAMP)
+    val fade = AndroidRenderEffect.createRuntimeShaderEffect(shader, "content")
+    return AndroidRenderEffect.createChainEffect(fade, blur).asComposeRenderEffect()
 }
 
 @Composable
@@ -208,10 +257,10 @@ fun LiquidBackdropSlice(
     shape: Shape,
     cornerRadius: Dp,
     glassOpacity: Int,
-    blurDp: Dp = 6.dp,
-    refractionDp: Dp = 24.dp,
-    dispersionDp: Dp = 3.6.dp,
-    highlight: Float = 0.84f,
+    blurDp: Dp = 3.5.dp,
+    refractionDp: Dp = 26.dp,
+    dispersionDp: Dp = 4.2.dp,
+    highlight: Float = 0.90f,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalBrPlayPalette.current
@@ -228,14 +277,15 @@ fun LiquidBackdropSlice(
     }
 
     val ratio = (glassOpacity.coerceIn(0, 100)) / 100f
-    val blurPx = with(density) { blurDp.toPx() } * (0.45f + ratio * 1.40f)
+    // Keep blur intentionally delicate so optical Snell refraction stays crisp & liquid!
+    val blurPx = with(density) { blurDp.toPx() } * (0.50f + ratio * 1.35f)
     val cornerPx = with(density) { cornerRadius.toPx() }
-    val refractionPx = with(density) { refractionDp.toPx() } * (1.18f - ratio * 0.35f)
-    val dispersionPx = with(density) { dispersionDp.toPx() } * (1.15f - ratio * 0.35f)
+    val refractionPx = with(density) { refractionDp.toPx() } * (1.20f - ratio * 0.30f)
+    val dispersionPx = with(density) { dispersionDp.toPx() } * (1.15f - ratio * 0.30f)
     val tintAlpha = if (palette.isLight) {
-        0.38f + ratio * 0.34f
+        0.24f + ratio * 0.28f
     } else {
-        0.10f + ratio * 0.32f
+        0.04f + ratio * 0.16f
     }
 
     Box(
@@ -292,46 +342,54 @@ fun LiquidBackdropSlice(
 }
 
 /**
- * True progressive feathered blur strip behind the status bar.
- * Uses CompositingStrategy.Offscreen + BlendMode.DstIn so the blur is INTENSE at the top
- * and dissolves seamlessly to ZERO downward — NEVER a hard straight horizontal line!
+ * Seamless feathered top gradient blur behind the status bar and header.
+ * Uses an AGSL premultiplied alpha curve (NO BlendMode.DstIn artifacts, NO hard straight cut line!).
+ * Dissolves organically from intense at the very top edge down to 0% invisible.
  */
 @Composable
 fun StatusBarBlurStrip(
     backdrop: LiquidBackdropState?,
-    extraHeight: Dp = 44.dp,
+    extraHeight: Dp = 74.dp,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalBrPlayPalette.current
     val density = LocalDensity.current
     var myOrigin by remember { mutableStateOf(Offset.Zero) }
-    val blurPx = with(density) { 18.dp.toPx() }
+    var mySize by remember { mutableStateOf(IntSize.Zero) }
+    val blurPx = with(density) { 14.dp.toPx() }
+
+    val shader = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { RuntimeShader(FEATHERED_TOP_BLUR_AGSL) }.getOrNull()
+        } else {
+            null
+        }
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.Black,
-                        0.36f to Color.Black.copy(alpha = 0.88f),
-                        0.68f to Color.Black.copy(alpha = 0.36f),
-                        1.0f to Color.Transparent,
-                    ),
-                    blendMode = BlendMode.DstIn,
-                )
+            .onGloballyPositioned { coords ->
+                myOrigin = coords.positionInRoot()
+                mySize = coords.size
             },
     ) {
-        if (backdrop != null && backdrop.hasRecorded) {
+        if (backdrop != null && backdrop.hasRecorded && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && shader != null) {
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .onGloballyPositioned { myOrigin = it.positionInRoot() }
                     .graphicsLayer {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            renderEffect = createBlurOnlyEffect(blurPx)
+                        if (mySize.width > 1 && mySize.height > 1) {
+                            renderEffect = runCatching {
+                                createFeatheredTopEffect(
+                                    shader = shader,
+                                    width = mySize.width.toFloat(),
+                                    height = mySize.height.toFloat(),
+                                    blurPx = blurPx,
+                                    tint = palette.bg,
+                                    tintAlpha = if (palette.isLight) 0.56f else 0.44f,
+                                )
+                            }.getOrNull()
                         }
                     }
                     .drawBehind {
@@ -343,34 +401,38 @@ fun StatusBarBlurStrip(
                     },
             )
         }
+        // Smooth pure-alpha multi-stop vertical gradient ensuring zero hard edge on all Android API levels
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
-                .height(extraHeight)
                 .background(
                     Brush.verticalGradient(
-                        0.0f to palette.bg.copy(alpha = if (palette.isLight) 0.78f else 0.70f),
-                        0.55f to palette.bg.copy(alpha = if (palette.isLight) 0.34f else 0.28f),
+                        0.0f to palette.bg.copy(alpha = if (palette.isLight) 0.80f else 0.74f),
+                        0.32f to palette.bg.copy(alpha = if (palette.isLight) 0.50f else 0.44f),
+                        0.66f to palette.bg.copy(alpha = if (palette.isLight) 0.16f else 0.14f),
                         1.0f to Color.Transparent,
                     )
-                ),
+                )
+                .statusBarsPadding()
+                .height(extraHeight),
         )
     }
 }
 
 /**
- * Full-screen soft blurred backdrop used for the inline Search keyboard overlay.
+ * Full-screen soft blurred backdrop used for inline Search & Glass Detail Modal.
  */
 @Composable
 fun FrostedBackdropVeil(
     backdrop: LiquidBackdropState?,
+    scrimAlpha: Float = 0.60f,
+    blurDp: Dp = 18.dp,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalBrPlayPalette.current
     val density = LocalDensity.current
     var myOrigin by remember { mutableStateOf(Offset.Zero) }
-    val blurPx = with(density) { 18.dp.toPx() }
+    val blurPx = with(density) { blurDp.toPx() }
 
     Box(modifier = modifier.fillMaxSize()) {
         if (backdrop != null && backdrop.hasRecorded) {
@@ -395,7 +457,10 @@ fun FrostedBackdropVeil(
         Box(
             Modifier
                 .matchParentSize()
-                .background(palette.bg.copy(alpha = if (palette.isLight) 0.68f else 0.62f)),
+                .background(
+                    if (palette.isLight) Color.White.copy(alpha = scrimAlpha)
+                    else Color.Black.copy(alpha = scrimAlpha)
+                ),
         )
     }
 }
@@ -412,55 +477,17 @@ fun TopBlurHeader(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val palette = LocalBrPlayPalette.current
-    val density = LocalDensity.current
-    var myOrigin by remember { mutableStateOf(Offset.Zero) }
-    val blurPx = with(density) { (if (scrolled) 16.dp else 10.dp).toPx() }
     val ratio = (glassOpacity.coerceIn(0, 100)) / 100f
 
     Box(modifier = modifier.fillMaxWidth()) {
-        if (backdrop != null && backdrop.hasRecorded) {
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                0.0f to Color.Black,
-                                0.65f to Color.Black.copy(alpha = 0.72f),
-                                1.0f to Color.Transparent,
-                            ),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    },
-            ) {
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .onGloballyPositioned { myOrigin = it.positionInRoot() }
-                        .graphicsLayer {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                renderEffect = createBlurOnlyEffect(blurPx)
-                            }
-                        }
-                        .drawBehind {
-                            val dx = myOrigin.x - backdrop.rootOrigin.x
-                            val dy = myOrigin.y - backdrop.rootOrigin.y
-                            translate(left = -dx, top = -dy) {
-                                drawLayer(backdrop.layer)
-                            }
-                        },
-                )
-            }
-        }
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to palette.bg.copy(alpha = if (scrolled) 0.70f + ratio * 0.14f else 0.50f),
-                        0.72f to palette.bg.copy(alpha = if (scrolled) 0.34f else 0.20f),
+                        0.0f to palette.bg.copy(alpha = if (scrolled) 0.80f + ratio * 0.12f else 0.62f),
+                        0.42f to palette.bg.copy(alpha = if (scrolled) 0.44f else 0.28f),
+                        0.76f to palette.bg.copy(alpha = 0.12f),
                         1.0f to Color.Transparent,
                     )
                 ),

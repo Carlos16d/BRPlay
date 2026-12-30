@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Netflix Tela de perfil</title>
+<style>
+  body {
+    background: #000000;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    transition: background 0.5s ease;
+  }
+
+  body.fundo-azul {
+    background: radial-gradient(ellipse at 30% 70%, rgba(50, 50, 120, 0.4) 0%, transparent 50%), radial-gradient(ellipse at 70% 30%, rgba(30, 30, 100, 0.3) 0%, transparent 50%), radial-gradient(ellipse at 50% 85%, rgba(255, 255, 255, 0.06) 0%, transparent 40%), #0a0a0a;
+  }
+
+  .titulo {
+    position: absolute; top: 20px; left: 0; width: 100%; z-index: 100;
+    display: flex; justify-content: center; align-items: center;
+    font-family: 'Arial Narrow', Arial, sans-serif; transform: scaleY(0.95);
+  }
+  .titulo-principal { font-family: sans-serif; font-size: 25px; font-weight: bold; color: white; position: absolute; }
+  .titulo-edit { font-family: sans-serif; font-size: 18px; font-weight: 800; color: white; right: -170px; position: relative; top: 4px; }
+
+  .icones-topo {
+    position: absolute; top: 20px; width: 100%; display: flex; justify-content: flex-end;
+    padding: 0 55px; box-sizing: border-box; z-index: 1002; opacity: 0; transition: opacity 0.3s ease;
+  }
+  .mostrar-icones { opacity: 1 !important; }
+
+  .container-busca { display: flex; align-items: center; gap: 10px; transition: all 0.3s ease; }
+  .icone-busca { width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
+  .icone-busca svg { width: 100%; height: 100%; fill: none; stroke: white; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .campo-busca {
+    width: 0; height: 35px; background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 20px; color: white; font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 14px;
+    padding: 0; outline: none; transition: all 0.5s cubic-bezier(0.34, 1.56, 0.64, 1); opacity: 0; pointer-events: none;
+  }
+  .campo-busca::placeholder { color: rgba(255, 255, 255, 0.5); }
+  .container-busca.ativo .campo-busca { width: 70vw; max-width: 270px; padding: 0 15px; opacity: 1; pointer-events: auto; }
+
+  .overlay-desfoque {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    background: rgba(0, 0, 0, 0.5); z-index: 300; opacity: 0; pointer-events: none; transition: opacity 0.4s ease;
+  }
+  .overlay-desfoque.ativo { opacity: 1; pointer-events: auto; }
+
+  .categorias-topo {
+    position: absolute; top: 55px; left: 15px; display: flex; gap: 10px; align-items: center;
+    z-index: 301; opacity: 0; pointer-events: none; transition: opacity 0.3s ease; height: 40px;
+  }
+  .categorias-topo.mostrar { opacity: 1; pointer-events: auto; }
+
+  .categoria-btn {
+    display: inline-flex; align-items: center; gap: 5px; padding: 8px 14px;
+    background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 25px; color: #ccc; font-family: 'Helvetica Neue', Arial, sans-serif;
+    font-size: 11px; font-weight: 700; cursor: pointer;
+    transition: all 0.5s cubic-bezier(0.25, 0.1, 0.25, 1);
+    -webkit-tap-highlight-color: transparent; user-select: none; white-space: nowrap;
+    position: relative;
+  }
+  .categoria-btn.ativo-btn { background: white; color: black; border-color: white; }
+
+  /* Ícone fechar FIXO */
+  .icone-fechar-fixo {
+    width: 20px; height: 20px; display: flex; align-items: center; justify-content: center;
+    cursor: pointer; flex-shrink: 0; opacity: 0; transform: scale(0);
+    transition: all 0.5s cubic-bezier(0.25, 0.1, 0.25, 1);
+    position: absolute; 
+    left: 0;
+    top: 50%; 
+    transform: translateY(-50%) scale(0);
+    z-index: 10;
+  }
+  .icone-fechar-fixo.mostrar { opacity: 1; transform: translateY(-50%) scale(1); }
+  .icone-fechar-fixo svg { width: 16px; height: 16px; fill: none; stroke: white; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+
+  .btn-todas-categorias {
+    display: inline-flex; align-items: center; gap: 4px; padding: 8px 14px;
+    background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 25px; color: #ccc; font-family: 'Helvetica Neue', Arial, sans-serif;
+    font-size: 11px; font-weight: 700; cursor: pointer;
+    transition: all 0.5s cubic-bezier(0.25, 0.1, 0.25, 1);
+    -webkit-tap-highlight-color: transparent; user-select: none; white-space: nowrap;
+    opacity: 0; transform: scale(0); position: absolute; top: 50%;
+    transform: translateY(-50%) scale(0);
+  }
+  .btn-todas-categorias.mostrar { opacity: 1; transform: translateY(-50%) scale(1); }
+  .btn-todas-categorias .seta { font-size: 10px; }
+
+  .wrapper-series, .wrapper-filmes {
+    display: inline-flex; align-items: center; position: relative;
+    height: 40px;
+  }
+
+  /* ===== ANIMAÇÃO SÉRIES ===== */
+  .wrapper-series .btn-todas-categorias {
+    left: calc(100% + 40px);
+  }
+  .categorias-topo.series-ativo .wrapper-series .categoria-btn {
+    transform: translateX(30px);
+    transition: all 0.5s cubic-bezier(0.25, 0.1, 0.25, 1);
+  }
+  .categorias-topo.series-ativo .wrapper-filmes,
+  .categorias-topo.series-ativo .wrapper-categorias {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.5s ease;
+  }
+
+  /* ===== ANIMAÇÃO FILMES ===== */
+  .wrapper-filmes .btn-todas-categorias {
+    left: calc(100% + -20px);
+  }
+  .categorias-topo.filmes-ativo .wrapper-series {
+    opacity: 0;
+    pointer-events: none;
+    visibility: visible;
+    transition: opacity 0.5s ease;
+  }
+  .categorias-topo.filmes-ativo .wrapper-filmes .categoria-btn {
+    transform: translateX(-30px);
+    transition: all 0.5s cubic-bezier(0.25, 0.1, 0.25, 1);
+  }
+  .categorias-topo.filmes-ativo .wrapper-categorias {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.5s ease;
+  }
+
+  .wrapper-categorias {
+    display: inline-flex; align-items: center; position: relative;
+  }
+
+  .menu-categorias {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0.8);
+    width: 90%; max-width: 400px; height: 70vh;
+    background: rgba(30, 30, 30, 0.7); backdrop-filter: blur(40px); -webkit-backdrop-filter: blur(40px);
+    border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 20px; z-index: 400;
+    opacity: 0; pointer-events: none; display: flex; flex-direction: column; overflow: hidden;
+    transition: opacity 0.5s cubic-bezier(0.34, 1.56, 0.64, 1), transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+    box-shadow: 0 25px 60px rgba(0, 0, 0, 0.5);
+  }
+  .menu-categorias.ativo { opacity: 1; pointer-events: auto; transform: translate(-50%, -50%) scale(1); }
+  .menu-categorias-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.15); flex-shrink: 0; }
+  .menu-categorias-titulo { color: white; font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 18px; font-weight: 800; }
+  .menu-categorias-fechar { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; cursor: pointer; background: rgba(255, 255, 255, 0.1); border-radius: 50%; transition: background 0.2s ease; }
+  .menu-categorias-fechar:active { background: rgba(255, 255, 255, 0.25); }
+  .menu-categorias-fechar svg { width: 18px; height: 18px; fill: none; stroke: white; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+  .menu-categorias-scroll { flex: 1; overflow-y: auto; padding: 8px 12px 20px; }
+  .menu-categoria-item { color: #ccc; font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 15px; padding: 14px 16px; border-radius: 10px; cursor: pointer; transition: all 0.2s ease; }
+  .menu-categoria-item:active { background: rgba(255, 255, 255, 0.15); color: white; }
+  .menu-categorias-rodape { padding: 12px 20px; border-top: 1px solid rgba(255, 255, 255, 0.15); flex-shrink: 0; }
+  .btn-aplicar { width: 100%; padding: 14px; background: white; color: black; font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 15px; font-weight: 700; border: none; border-radius: 25px; cursor: pointer; transition: transform 0.2s ease; }
+  .btn-aplicar:active { transform: scale(0.95); }
+
+  .banner-container {
+    position: absolute; top: 109px; left: 25px; right: 25px; height: 400px;
+    background: linear-gradient(135deg, #1a1a2e, #16213e, #0f3460); border-radius: 16px;
+    z-index: 98; opacity: 0; pointer-events: none; transition: opacity 0.3s ease;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+    overflow: hidden; padding-bottom: 20px;
+  }
+  .banner-container.mostrar { opacity: 1; pointer-events: auto; }
+  .banner-texto {
+    color: white; font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 26px; font-weight: 800;
+    letter-spacing: 1px; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -60%);
+  }
+
+  .banner-botoes { display: flex; gap: 32px; z-index: 2; }
+  .banner-btn {
+    display: flex; align-items: center; gap: 8px; padding: 10px 20px;
+    border-radius: 8px; font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 13px; font-weight: 700;
+    cursor: pointer; transition: all 0.2s ease; border: none;
+  }
+  .banner-btn-assistir { background: white; color: black; }
+  .banner-btn-lista { background: rgba(255, 255, 255, 0.2); color: white; border: 1px solid rgba(255, 255, 255, 0.3); }
+  .banner-btn:active { transform: scale(0.95); }
+  .banner-btn svg { width: 18px; height: 18px; }
+  .banner-btn-assistir svg { fill: black; stroke: none; }
+  .banner-btn-lista svg { fill: none; stroke: white; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  .carrossel-container { position: absolute; top: 560px; left: 15px; right: 15px; z-index: 98; opacity: 0; pointer-events: none; transition: opacity 0.3s ease; }
+  .carrossel-container.mostrar { opacity: 1; pointer-events: auto; }
+  .carrossel-titulo { color: white; font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 16px; font-weight: 700; margin-bottom: 10px; }
+  .carrossel-scroll { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; padding-bottom: 5px; }
+  .carrossel-scroll::-webkit-scrollbar { display: none; }
+  .carrossel-item { min-width: 120px; height: 170px; background: #1a1a2e; border-radius: 6px; scroll-snap-align: start; flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: #808080; font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 12px; }
+
+  .linha-textos { position: absolute; bottom: 7px; left: 0; width: 100%; display: flex; justify-content: center; align-items: center; z-index: 1002; opacity: 0; transition: opacity 0.3s ease; }
+  .mostrar-linha { opacity: 1 !important; }
+  .menu-textos { display: flex; align-items: flex-end; justify-content: center; width: 100%; padding: 0 20px; box-sizing: border-box; gap: 60px; }
+  .menu-item { display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; padding: 3px 0; border-radius: 4px; flex: 0 0 auto; min-width: 0; -webkit-tap-highlight-color: transparent; user-select: none; outline: none; }
+  .menu-icone { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; transition: all 0.3s cubic-bezier(0.68, -0.55, 0.265, 1.55); }
+  .menu-icone svg { width: 100%; height: 100%; fill: none; stroke: #808080; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: all 0.3s ease; }
+  .texto-menu { color: #808080; font-family: 'Helvetica Neue', Arial, sans-serif; font-size: 10px; font-weight: 900; white-space: nowrap; letter-spacing: 0.3px; transition: all 0.3s ease; }
+  .menu-item.ativo .menu-icone svg { stroke: white; }
+  .menu-item.ativo .texto-menu { color: white; }
+  .menu-item.ativo[data-menu="inicio"] .menu-icone { animation: pulseIcone 0.6s cubic-bezier(0.68, -0.55, 0.265, 1.55); }
+  @keyframes pulseIcone { 0% { transform: scale(1); } 30% { transform: scale(1.3); } 60% { transform: scale(0.9); } 100% { transform: scale(1); } }
+  .menu-item.ativo[data-menu="favoritos"] .menu-icone { animation: girarEstrela 0.6s ease; }
+  @keyframes girarEstrela { 0% { transform: scale(1) rotate(0deg); } 40% { transform: scale(1.4) rotate(180deg); } 100% { transform: scale(1) rotate(360deg); } }
+  .menu-item.ativo[data-menu="novidades"] .menu-icone { animation: balançarSino 0.6s ease; }
+  @keyframes balançarSino { 0% { transform: rotate(0deg); } 15% { transform: rotate(20deg); } 30% { transform: rotate(-20deg); } 45% { transform: rotate(15deg); } 60% { transform: rotate(-15deg); } 75% { transform: rotate(5deg); } 90% { transform: rotate(-5deg); } 100% { transform: rotate(0deg) scale(1.2); } }
+  .menu-item.ativo[data-menu="downloads"] .menu-icone { animation: pularSeta 0.6s cubic-bezier(0.68, -0.55, 0.265, 1.55); }
+  @keyframes pularSeta { 0% { transform: translateY(0); } 30% { transform: translateY(-12px) scale(1.2); } 50% { transform: translateY(4px) scale(0.95); } 70% { transform: translateY(-6px); } 100% { transform: translateY(0) scale(1); } }
+
+  .area { position: relative; width: 90vw; height: 90vh; }
+  .quadrado { width: 29%; height: 15%; position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; transition: transform 0.5s ease, opacity 0.5s ease; overflow: visible; transform-origin: center center; top: 30%; left: 17%; z-index: 200; pointer-events: auto; }
+  .quadrado::before { content: ""; padding-top: 100%; }
+  .img-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border-radius: 7px; display: flex; justify-content: center; align-items: center; }
+  .quadrado img { width: 100%; height: 100%; object-fit: cover; border-radius: 14px; }
+  .verde img, .vermelho img, .amarelo img { display: block; }
+  .azul { border: 1.50px solid gray; border-radius: 14px; background: transparent; cursor: pointer; }
+  .azul img { display: none; }
+  .mais-simbolo { font-size: 70px; color: white; font-weight: 300; font-family: Arial, sans-serif; display: flex; }
+  .azul.mostrar-foto { border: none; cursor: pointer; }
+  .azul.mostrar-foto .mais-simbolo { display: none !important; }
+  .azul.mostrar-foto img { display: block !important; }
+  .legenda { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); font-family: sans-serif; font-size: 19px; font-weight: 600; color: white; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; z-index: 201; width: 90%; margin-top: 4px; padding-top: 4px; padding-bottom: 8px; }
+
+  .barra-inferior { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%) translateY(75%); width: 115%; height: 54px; background: rgba(255, 255, 255, 0.03); backdrop-filter: blur(25px); -webkit-backdrop-filter: blur(25px); border: 0.5px solid rgba(255, 255, 255, 0.25); border-radius: 3px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 -4px 16px rgba(0, 0, 0, 0.3); opacity: 0; transition: opacity 0.4s ease; z-index: 500; }
+  .mostrar-barra { opacity: 1 !important; }
+
+  .azul { transform: translate(0px, 0px) scale(1); opacity: 1; pointer-events: auto; z-index: 200; }
+  .verde { transform: translate(0px, 0px) scale(0); opacity: 0; pointer-events: none; z-index: 199; }
+  .vermelho { transform: translate(0px, 0px) scale(0); opacity: 0; pointer-events: none; z-index: 198; }
+  .amarelo { transform: translate(0px, 0px) scale(0); opacity: 0; pointer-events: none; z-index: 197; }
+  .p1 .azul { transform: translate(120%, 0px) scale(1); opacity: 1; pointer-events: auto; }
+  .p1 .verde { animation: aparecerVerde 0.8s ease forwards; opacity: 1; pointer-events: auto; }
+  .p1 .vermelho { transform: translate(120%, 0px) scale(0); opacity: 0; pointer-events: none; }
+  .p1 .amarelo { transform: translate(0px, 0px) scale(0); opacity: 0; pointer-events: none; }
+  .p2 .azul { transform: translate(120%, 140%) scale(1); opacity: 1; pointer-events: auto; }
+  .p2 .verde { transform: translate(0px, 0px) scale(1); opacity: 1; pointer-events: auto; }
+  .p2 .vermelho { animation: aparecerVermelho 0.8s ease forwards; opacity: 1; pointer-events: auto; }
+  .p2 .amarelo { transform: translate(120%, 140%) scale(0); opacity: 0; pointer-events: none; }
+  .p3 .azul { transform: translate(0px, 140%) scale(1); opacity: 1; pointer-events: auto; }
+  .p3 .verde { transform: translate(0px, 0px) scale(1); opacity: 1; pointer-events: auto; }
+  .p3 .vermelho { transform: translate(120%, 0px) scale(1); opacity: 1; pointer-events: auto; }
+  .p3 .amarelo { animation: aparecerAmarelo 0.8s ease forwards; opacity: 1; pointer-events: auto; }
+  .p4 .azul { transform: translate(0px, 140%) scale(1); opacity: 1; pointer-events: auto; }
+  .p4 .verde { transform: translate(0px, 0px) scale(1); opacity: 1; pointer-events: auto; }
+  .p4 .vermelho { transform: translate(120%, 0px) scale(1); opacity: 1; pointer-events: auto; }
+  .p4 .amarelo { transform: translate(120%, 140%) scale(1); opacity: 1; pointer-events: auto; }
+  @keyframes aparecerVerde { 0% { transform: translate(0px, 0px) scale(0); opacity: 0; } 60% { transform: translate(0px, 0px) scale(1.05); opacity: 1; } 100% { transform: translate(0px, 0px) scale(1); opacity: 1; } }
+  @keyframes aparecerVermelho { 0% { transform: translate(120%, 0px) scale(0); opacity: 0; } 60% { transform: translate(120%, 0px) scale(1.05); opacity: 1; } 100% { transform: translate(120%, 0px) scale(1); opacity: 1; } }
+  @keyframes aparecerAmarelo { 0% { transform: translate(120%, 140%) scale(0); opacity: 0; } 60% { transform: translate(120%, 140%) scale(1.05); opacity: 1; } 100% { transform: translate(120%, 140%) scale(1); opacity: 1; } }
+  @keyframes selecionarVerde { 0% { top: 30%; left: 17%; transform: translate(0px, 0px) scale(1); } 20% { top: 30%; left: 17%; transform: translate(0px, 0px) scale(1.5); } 100% { top: -7.8%; left: 98%; transform: translate(-50%, 0px) scale(0.23); } }
+  @keyframes selecionarVermelho { 0% { top: 30%; left: 17%; transform: translate(120%, 0px) scale(1); } 20% { top: 30%; left: 17%; transform: translate(120%, 0px) scale(1.5); } 100% { top: -7.8%; left: 98%; transform: translate(-50%, 0px) scale(0.23); } }
+  @keyframes selecionarAmarelo { 0% { top: 30%; left: 17%; transform: translate(120%, 140%) scale(1); } 20% { top: 30%; left: 17%; transform: translate(120%, 140%) scale(1.5); } 100% { top: -7.8%; left: 98%; transform: translate(-50%, 0px) scale(0.23); } }
+  @keyframes selecionarAzul { 0% { top: 30%; left: 17%; transform: translate(0px, 140%) scale(1); } 20% { top: 30%; left: 17%; transform: translate(0px, 140%) scale(1.5); } 100% { top: -7.8%; left: 98%; transform: translate(-50%, 0px) scale(0.23); } }
+  .selecionado-verde { animation: selecionarVerde 1s ease-out forwards !important; z-index: 999 !important; pointer-events: none !important; }
+  .selecionado-vermelho { animation: selecionarVermelho 1s ease-out forwards !important; z-index: 999 !important; pointer-events: none !important; }
+  .selecionado-amarelo { animation: selecionarAmarelo 1s ease-out forwards !important; z-index: 999 !important; pointer-events: none !important; }
+  .selecionado-azul { animation: selecionarAzul 1s ease-out forwards !important; z-index: 999 !important; pointer-events: none !important; }
+  .sumir { opacity: 0 !important; pointer-events: none !important; transform: scale(0) !important; transition: opacity 0.3s ease, transform 0.3s ease !important; }
+
+</style>
+</head>
+<body>
+
+<div class="titulo"><div class="titulo-principal">Who's Watching?</div><div class="titulo-edit">Edit</div></div>
+
+<div class="icones-topo" id="iconesTopo">
+  <div class="container-busca" id="containerBusca">
+    <input type="text" class="campo-busca" id="campoBusca" placeholder="Buscar filmes e séries...">
+    <div class="icone-busca" id="iconeBusca">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+    </div>
+  </div>
+</div>
+
+<div class="overlay-desfoque" id="overlayDesfoque"></div>
+
+<div class="categorias-topo" id="categoriasTopo">
+  
+  <span class="icone-fechar-fixo" id="iconeFecharFixo">
+    <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+  </span>
+
+  <span class="wrapper-series" id="wrapperSeries">
+    <span class="categoria-btn" id="btnSeries">Séries</span>
+    <span class="btn-todas-categorias" id="btnTodasSeries">Todas as categorias <span class="seta">▾</span></span>
+  </span>
+
+  <span class="wrapper-filmes" id="wrapperFilmes">
+    <span class="categoria-btn" id="btnFilmes">Filmes</span>
+    <span class="btn-todas-categorias" id="btnTodasFilmes">Todas as categorias <span class="seta">▾</span></span>
+  </span>
+
+  <span class="wrapper-categorias" id="wrapperCategorias">
+    <span class="categoria-btn" id="btnCategorias">Categorias ▾</span>
+  </span>
+
+</div>
+
+<div class="menu-categorias" id="menuCategorias">
+  <div class="menu-categorias-header">
+    <span class="menu-categorias-titulo">Gêneros</span>
+    <div class="menu-categorias-fechar" id="fecharMenuCategorias">
+      <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </div>
+  </div>
+  <div class="menu-categorias-scroll">
+    <div class="menu-categoria-item">Ação</div><div class="menu-categoria-item">Comédia</div><div class="menu-categoria-item">Drama</div>
+    <div class="menu-categoria-item">Ficção Científica</div><div class="menu-categoria-item">Terror</div><div class="menu-categoria-item">Romance</div>
+    <div class="menu-categoria-item">Documentário</div><div class="menu-categoria-item">Animação</div><div class="menu-categoria-item">Suspense</div>
+    <div class="menu-categoria-item">Aventura</div><div class="menu-categoria-item">Policial</div><div class="menu-categoria-item">Musical</div>
+    <div class="menu-categoria-item">Guerra</div><div class="menu-categoria-item">Faroeste</div>
+  </div>
+  <div class="menu-categorias-rodape"><button class="btn-aplicar" id="btnAplicar">Aplicar</button></div>
+</div>
+
+<div class="banner-container" id="bannerContainer">
+  <span class="banner-texto">🎬 Destaque da Semana</span>
+  <div class="banner-botoes">
+    <button class="banner-btn banner-btn-assistir">
+      <svg viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+      Assistir
+    </button>
+    <button class="banner-btn banner-btn-lista">
+      <svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+      Minha Lista
+    </button>
+  </div>
+</div>
+
+<div class="carrossel-container" id="carrosselContainer">
+  <div class="carrossel-titulo">Séries Dramáticas</div>
+  <div class="carrossel-scroll">
+    <div class="carrossel-item">Breaking Bad</div><div class="carrossel-item">Ozark</div><div class="carrossel-item">The Crown</div>
+    <div class="carrossel-item">Narcos</div><div class="carrossel-item">Peaky Blinders</div><div class="carrossel-item">Dark</div>
+  </div>
+</div>
+
+<div class="area" id="area">
+  <div class="quadrado verde" id="verde"><div class="img-container"><img src="https://loodibee.com/wp-content/uploads/Netflix-avatar-1.png" alt="Policial"></div><div class="legenda">Saurabh Subaru</div></div>
+  <div class="quadrado vermelho" id="vermelho"><div class="img-container"><img src="https://loodibee.com/wp-content/uploads/Netflix-avatar-2.png" alt="Batman"></div><div class="legenda">Perfil 2</div></div>
+  <div class="quadrado amarelo" id="amarelo"><div class="img-container"><img src="https://loodibee.com/wp-content/uploads/Netflix-avatar-3.png" alt="Mulher Maravilha"></div><div class="legenda">Perfil 3</div></div>
+  <div class="quadrado azul" id="azul"><div class="img-container"><div class="mais-simbolo">+</div><img src="https://loodibee.com/wp-content/uploads/Netflix-avatar-7.png" alt="Mulher"></div><div class="legenda">Adicionar Perfil</div></div>
+  <div class="barra-inferior" id="barraInferior"></div>
+</div>
+
+<div class="linha-textos" id="linhaTextos">
+  <div class="menu-textos">
+    <div class="menu-item" data-menu="inicio"><div class="menu-icone"><svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></div><span class="texto-menu">Início</span></div>
+    <div class="menu-item" data-menu="favoritos"><div class="menu-icone"><svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></div><span class="texto-menu">Favoritos</span></div>
+    <div class="menu-item" data-menu="novidades"><div class="menu-icone"><svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg></div><span class="texto-menu">Novidades</span></div>
+    <div class="menu-item" data-menu="downloads"><div class="menu-icone"><svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></div><span class="texto-menu">Downloads</span></div>
+  </div>
+</div>
+
+<script>
+let passo = 0;
+const area = document.getElementById('area');
+const azul = document.getElementById('azul');
+const verde = document.getElementById('verde');
+const vermelho = document.getElementById('vermelho');
+const amarelo = document.getElementById('amarelo');
+const todosQuadrados = document.querySelectorAll('.quadrado');
+const tituloGeral = document.querySelector('.titulo');
+const barraInferior = document.getElementById('barraInferior');
+const iconesTopo = document.getElementById('iconesTopo');
+const linhaTextos = document.getElementById('linhaTextos');
+const menuItems = document.querySelectorAll('.menu-item');
+const containerBusca = document.getElementById('containerBusca');
+const iconeBusca = document.getElementById('iconeBusca');
+const campoBusca = document.getElementById('campoBusca');
+
+const categoriasTopo = document.getElementById('categoriasTopo');
+const overlayDesfoque = document.getElementById('overlayDesfoque');
+const menuCategoriasEl = document.getElementById('menuCategorias');
+const btnSeries = document.getElementById('btnSeries');
+const btnFilmes = document.getElementById('btnFilmes');
+const btnCategorias = document.getElementById('btnCategorias');
+const iconeFecharFixo = document.getElementById('iconeFecharFixo');
+const fecharMenuCategorias = document.getElementById('fecharMenuCategorias');
+const btnAplicar = document.getElementById('btnAplicar');
+const btnTodasSeries = document.getElementById('btnTodasSeries');
+const btnTodasFilmes = document.getElementById('btnTodasFilmes');
+const wrapperSeries = document.getElementById('wrapperSeries');
+const wrapperFilmes = document.getElementById('wrapperFilmes');
+const wrapperCategorias = document.getElementById('wrapperCategorias');
+
+function resetarTudo() {
+  categoriasTopo.classList.remove('series-ativo', 'filmes-ativo');
+  btnSeries.classList.remove('ativo-btn');
+  btnFilmes.classList.remove('ativo-btn');
+  btnCategorias.classList.remove('ativo-btn');
+  iconeFecharFixo.classList.remove('mostrar');
+  btnTodasSeries.classList.remove('mostrar');
+  btnTodasFilmes.classList.remove('mostrar');
+  menuCategoriasEl.classList.remove('ativo');
+  overlayDesfoque.classList.remove('ativo');
+  
+  // Reset visibility
+  wrapperSeries.style.visibility = '';
+  wrapperFilmes.style.visibility = '';
+  
+  wrapperSeries.style.opacity = '1';
+  wrapperSeries.style.width = '';
+  wrapperSeries.style.pointerEvents = 'auto';
+  wrapperSeries.style.overflow = '';
+  
+  wrapperFilmes.style.opacity = '1';
+  wrapperFilmes.style.width = '';
+  wrapperFilmes.style.pointerEvents = 'auto';
+  wrapperFilmes.style.overflow = '';
+  
+  wrapperCategorias.style.opacity = '1';
+  wrapperCategorias.style.width = '';
+  wrapperCategorias.style.pointerEvents = 'auto';
+  wrapperCategorias.style.overflow = '';
+}
+
+// Ícone X fixo
+iconeFecharFixo.addEventListener('click', (e) => {
+  e.stopPropagation();
+  resetarTudo();
+});
+
+// SÉRIES
+btnSeries.addEventListener('click', () => {
+  resetarTudo();
+  categoriasTopo.classList.add('series-ativo');
+  btnSeries.classList.add('ativo-btn');
+  iconeFecharFixo.classList.add('mostrar');
+  btnTodasSeries.classList.add('mostrar');
+  
+  wrapperFilmes.style.opacity = '0';
+  wrapperFilmes.style.pointerEvents = 'none';
+  
+  wrapperCategorias.style.opacity = '0';
+  wrapperCategorias.style.pointerEvents = 'none';
+});
+
+btnTodasSeries.addEventListener('click', (e) => {
+  e.stopPropagation();
+  menuCategoriasEl.classList.add('ativo');
+  overlayDesfoque.classList.add('ativo');
+});
+
+// FILMES - CORRIGIDO: Séries fica invisível mas ocupa espaço
+btnFilmes.addEventListener('click', () => {
+  resetarTudo();
+  categoriasTopo.classList.add('filmes-ativo');
+  btnFilmes.classList.add('ativo-btn');
+  iconeFecharFixo.classList.add('mostrar');
+  btnTodasFilmes.classList.add('mostrar');
+  
+  // Séries fica invisível mas MANTÉM O ESPAÇO
+  wrapperSeries.style.opacity = '0';
+  wrapperSeries.style.visibility = 'visible';
+  wrapperSeries.style.pointerEvents = 'none';
+  
+  wrapperCategorias.style.opacity = '0';
+  wrapperCategorias.style.pointerEvents = 'none';
+});
+
+btnTodasFilmes.addEventListener('click', (e) => {
+  e.stopPropagation();
+  menuCategoriasEl.classList.add('ativo');
+  overlayDesfoque.classList.add('ativo');
+});
+
+// CATEGORIAS
+btnCategorias.addEventListener('click', () => {
+  menuCategoriasEl.classList.add('ativo');
+  overlayDesfoque.classList.add('ativo');
+});
+
+fecharMenuCategorias.addEventListener('click', (e) => {
+  e.stopPropagation();
+  menuCategoriasEl.classList.remove('ativo');
+  overlayDesfoque.classList.remove('ativo');
+});
+
+btnAplicar.addEventListener('click', () => {
+  menuCategoriasEl.classList.remove('ativo');
+  overlayDesfoque.classList.remove('ativo');
+});
+
+overlayDesfoque.addEventListener('click', () => {
+  menuCategoriasEl.classList.remove('ativo');
+  overlayDesfoque.classList.remove('ativo');
+  resetarTudo();
+});
+
+// Busca
+iconeBusca.addEventListener('click', () => {
+  containerBusca.classList.toggle('ativo');
+  if (containerBusca.classList.contains('ativo')) {
+    campoBusca.focus();
+  } else {
+    campoBusca.value = '';
+  }
+});
+
+document.addEventListener('click', (e) => {
+  if (!containerBusca.contains(e.target)) {
+    containerBusca.classList.remove('ativo');
+    campoBusca.value = '';
+  }
+});
+
+campoBusca.addEventListener('keypress', (e) => {
+  if (e.key === 'Enter') alert('Buscando: ' + campoBusca.value);
+});
+
+menuItems.forEach(item => {
+  item.addEventListener('click', () => {
+    menuItems.forEach(i => i.classList.remove('ativo'));
+    item.classList.add('ativo');
+  });
+});
+
+function ativarSelecao(quadrado, tipo) {
+  todosQuadrados.forEach(q => {
+    q.classList.remove('selecionado-verde', 'selecionado-vermelho', 'selecionado-amarelo', 'selecionado-azul');
+  });
+  todosQuadrados.forEach(q => {
+    if (q !== quadrado) {
+      q.classList.add('sumir');
+      q.querySelector('.legenda').style.display = 'none';
+    }
+  });
+  tituloGeral.style.display = 'none';
+  quadrado.querySelector('.legenda').style.display = 'none';
+  quadrado.classList.add('selecionado-' + tipo);
+  
+  setTimeout(() => {
+    document.body.classList.add('fundo-azul');
+    barraInferior.classList.add('mostrar-barra');
+    iconesTopo.classList.add('mostrar-icones');
+    linhaTextos.classList.add('mostrar-linha');
+    categoriasTopo.classList.add('mostrar');
+    document.getElementById('bannerContainer').classList.add('mostrar');
+    document.getElementById('carrosselContainer').classList.add('mostrar');
+    menuItems.forEach(i => i.classList.remove('ativo'));
+    document.querySelector('[data-menu="inicio"]').classList.add('ativo');
+  }, 500);
+}
+
+azul.addEventListener('click', () => {
+  if (passo === 0) {
+    passo = 1;
+    area.className = 'area p1';
+  } else if (passo === 1) {
+    passo = 2;
+    area.className = 'area p2';
+  } else if (passo === 2) {
+    passo = 3;
+    area.className = 'area p3';
+  } else if (passo === 3) {
+    passo = 4;
+    azul.classList.add('mostrar-foto');
+    area.className = 'area p4';
+  } else if (passo === 4) {
+    ativarSelecao(azul, 'azul');
+  }
+});
+
+verde.addEventListener('click', () => {
+  if (passo >= 1) ativarSelecao(verde, 'verde');
+});
+
+vermelho.addEventListener('click', () => {
+  if (passo >= 2) ativarSelecao(vermelho, 'vermelho');
+});
+
+amarelo.addEventListener('click', () => {
+  if (passo >= 3) ativarSelecao(amarelo, 'amarelo');
+});
+</script>
+</body>
+</html>

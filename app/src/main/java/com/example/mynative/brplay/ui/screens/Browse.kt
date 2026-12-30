@@ -295,7 +295,7 @@ fun NewsScreen(
             }
         }
 
-        // Themed top header bar with soft shadow + smooth bottom gradient fade
+        // Seamless tall feathered gradient top header (NO hard straight horizontal cut!)
         AnimatedVisibility(
             visible = headerVisible,
             enter = fadeIn(tween(180)) + slideInVertically(
@@ -305,66 +305,59 @@ fun NewsScreen(
             exit = fadeOut(tween(130)) + slideOutVertically(targetOffsetY = { -it }, animationSpec = tween(150)),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            Column(Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(palette.bg.copy(alpha = 0.94f))
-                        .statusBarsPadding()
-                        .padding(top = 8.dp, bottom = 10.dp),
-                ) {
-                    Text(
-                        "Novidades",
-                        color = palette.textHigh,
-                        fontSize = 27.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.padding(horizontal = 16.dp),
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to palette.bg.copy(alpha = if (palette.isLight) 0.92f else 0.90f),
+                            0.36f to palette.bg.copy(alpha = if (palette.isLight) 0.72f else 0.68f),
+                            0.72f to palette.bg.copy(alpha = if (palette.isLight) 0.30f else 0.28f),
+                            1.0f to Color.Transparent,
+                        )
                     )
-                    Spacer(Modifier.height(10.dp))
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                    ) {
-                        items(NEWS_FILTERS) { label ->
-                            val active = activeFilter == label
-                            Box(
-                                Modifier
-                                    .height(36.dp)
-                                    .clip(CircleShape)
-                                    .background(if (active) palette.textHigh else palette.card)
-                                    .border(0.8.dp, if (active) palette.textHigh else palette.divider, CircleShape)
-                                    .clickable { activeFilter = label }
-                                    .padding(horizontal = 16.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    if (label == "Todo mundo assistindo") {
-                                        Icon(Icons.Filled.Whatshot, null, tint = RedNetflix, modifier = Modifier.size(16.dp))
-                                    }
-                                    Text(
-                                        label,
-                                        color = if (active) palette.bg else palette.textHigh,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
-                                        maxLines = 1,
-                                    )
+                    .statusBarsPadding()
+                    .padding(top = 8.dp, bottom = 26.dp),
+            ) {
+                Text(
+                    "Novidades",
+                    color = palette.textHigh,
+                    fontSize = 27.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                Spacer(Modifier.height(10.dp))
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                ) {
+                    items(NEWS_FILTERS) { label ->
+                        val active = activeFilter == label
+                        Box(
+                            Modifier
+                                .height(36.dp)
+                                .clip(CircleShape)
+                                .background(if (active) palette.textHigh else palette.card)
+                                .border(0.8.dp, if (active) palette.textHigh else palette.divider, CircleShape)
+                                .clickable { activeFilter = label }
+                                .padding(horizontal = 16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                if (label == "Todo mundo assistindo") {
+                                    Icon(Icons.Filled.Whatshot, null, tint = RedNetflix, modifier = Modifier.size(16.dp))
                                 }
+                                Text(
+                                    label,
+                                    color = if (active) palette.bg else palette.textHigh,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
                             }
                         }
                     }
                 }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(18.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to palette.bg.copy(alpha = 0.88f),
-                                0.55f to palette.bg.copy(alpha = 0.30f),
-                                1.0f to Color.Transparent,
-                            )
-                        )
-                )
             }
         }
     }

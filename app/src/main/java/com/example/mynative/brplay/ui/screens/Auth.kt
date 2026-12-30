@@ -442,6 +442,11 @@ fun ProfilesScreen(
         animationSpec = tween(220, easing = FastOutSlowInEasing),
         label = "othersFade",
     )
+    val othersScale by animateFloatAsState(
+        targetValue = if (launchingProfile != null) 0.1f else 1f,
+        animationSpec = tween(240, easing = FastOutSlowInEasing),
+        label = "othersScale",
+    )
 
     LaunchedEffect(Unit) { visible = true }
 
@@ -468,23 +473,32 @@ fun ProfilesScreen(
                 dimAlpha.snapTo(0f)
 
                 val centerX = rootWidthPx / 2f
-                val centerY = rootHeightPx / 2f - with(density) { 26.dp.toPx() }
-                val targetScale = (with(density) { 174.dp.toPx() } / baseSizePx).coerceIn(1.25f, 1.65f)
+                val centerY = rootHeightPx / 2f - with(density) { 18.dp.toPx() }
 
-                // Phase 1: Pure Netflix glide straight to dead center + gentle expansion
-                launch { dimAlpha.animateTo(1f, tween(280)) }
-                launch { animX.animateTo(centerX, spring(dampingRatio = 0.80f, stiffness = 240f)) }
-                launch { animY.animateTo(centerY, spring(dampingRatio = 0.80f, stiffness = 240f)) }
-                animScale.animateTo(targetScale, spring(dampingRatio = 0.78f, stiffness = 240f))
+                // Phase 1 (Netflix pop, matching index_app_79cb709b.html):
+                // Other profiles shrink & vanish while selected avatar pops to 1.5x and slides smoothly toward center!
+                launch { dimAlpha.animateTo(1f, tween(240)) }
+                launch { animX.animateTo(centerX, spring(dampingRatio = 0.78f, stiffness = 280f)) }
+                launch { animY.animateTo(centerY, spring(dampingRatio = 0.78f, stiffness = 280f)) }
+                animScale.animateTo(1.50f, spring(dampingRatio = 0.70f, stiffness = 320f))
 
-                // Brief clean loading beat
-                delay(460)
+                // Brief crisp hold with minimalist spinner underneath (zero clutter on the avatar face)
+                delay(320)
 
-                // Phase 2: Subtle zoom-fade directly into Home
+                // Phase 2: Swoop smoothly down into the square Perfil avatar slot of the bottom floating dock!
                 launchPhase = 2
-                launch { animScale.animateTo(targetScale * 1.18f, tween(260, easing = FastOutSlowInEasing)) }
-                launch { animAlpha.animateTo(0f, tween(240, easing = LinearEasing)) }
-                dimAlpha.animateTo(0f, tween(240))
+                val dockBarWidth = (rootWidthPx * 0.76f).coerceAtMost(with(density) { 282.dp.toPx() })
+                val dockLeft = (rootWidthPx - dockBarWidth) / 2f
+                val targetX = dockLeft + dockBarWidth * 0.875f
+                val targetY = rootHeightPx - with(density) { 47.5.dp.toPx() }
+                val targetScale = (with(density) { 31.dp.toPx() } / baseSizePx).coerceIn(0.22f, 0.34f)
+
+                launch { animX.animateTo(targetX, tween(520, easing = FastOutSlowInEasing)) }
+                launch { animY.animateTo(targetY, tween(520, easing = FastOutSlowInEasing)) }
+                launch { animScale.animateTo(targetScale, tween(520, easing = FastOutSlowInEasing)) }
+                launch { dimAlpha.animateTo(0f, tween(420, easing = LinearEasing)) }
+                delay(360)
+                animAlpha.animateTo(0f, tween(160))
 
                 onPick(profile)
             }
@@ -529,7 +543,11 @@ fun ProfilesScreen(
             Modifier
                 .fillMaxSize()
                 .padding(horizontal = 24.dp)
-                .graphicsLayer { alpha = othersAlpha },
+                .graphicsLayer {
+                    alpha = othersAlpha
+                    scaleX = othersScale
+                    scaleY = othersScale
+                },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {

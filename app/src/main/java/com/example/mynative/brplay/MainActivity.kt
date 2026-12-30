@@ -20,11 +20,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -332,7 +327,7 @@ private fun AppRoot() {
                                 onDismiss = { searchOpen = false },
                             )
 
-                            // 4) SINGLE unified Liquid Glass Dock (Início · Novidades · Buscar · Perfil)
+                            // 4) SINGLE unified Liquid Glass Dock (no labels, teste_interface icons + square avatar)
                             DockBar(
                                 active = tab,
                                 searchOpen = searchOpen,
@@ -346,34 +341,31 @@ private fun AppRoot() {
                                         tab = next
                                     }
                                 },
-                                icons = mapOf(
-                                    DockTab.Home to Icons.Filled.Home,
-                                    DockTab.News to Icons.Filled.Whatshot,
-                                    DockTab.Search to Icons.Filled.Search,
-                                    DockTab.Profile to Icons.Filled.Person,
-                                ),
                                 glassOpacity = glassOpacity,
                                 compact = dockCompact,
-                                hidden = categoriesOpen || searchOpen,
+                                hidden = categoriesOpen || searchOpen || detail != null,
                                 avatar = activeProfile?.avatar,
                                 avatarColorIndex = activeProfile?.colorIndex ?: 0,
                                 backdrop = mainBackdrop,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
-                                    .padding(bottom = 16.dp),
+                                    .padding(bottom = 18.dp),
+                            )
+
+                            // 5) Centered floating Glass Detail Modal (beta0_13f2fa50.html exact style)
+                            DetailSheet(
+                                movie = detail,
+                                relatedMovies = allMovies,
+                                backdrop = mainBackdrop,
+                                glassOpacity = glassOpacity,
+                                onDismiss = { detail = null },
+                                onSelectRelated = { selected -> detail = selected },
+                                onPlay = { url, title -> player = url to title },
                             )
                         }
                     }
                 }
             }
-        }
-
-        detail?.let { movie ->
-            DetailSheet(
-                movie = movie,
-                onDismiss = { detail = null },
-                onPlay = { url, title -> player = url to title },
-            )
         }
 
         player?.let { (url, title) ->

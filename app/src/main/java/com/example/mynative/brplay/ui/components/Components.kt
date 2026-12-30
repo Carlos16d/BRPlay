@@ -1,14 +1,10 @@
 package com.example.mynative.brplay.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,9 +30,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,10 +42,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -75,17 +74,19 @@ enum class DockTab(val label: String) {
 }
 
 /**
- * Crystal-clear Liquid Glass surface matching CNDY1390/liquid-glass-surfaces (glass.cndy.dev).
- * Low blur + strong G2 edge refraction + crisp specular Fresnel rim + delicate shadow depth.
+ * Crystal-clear Liquid Glass surface modeled directly after:
+ * CNDY1390/liquid-glass-surfaces (glass.cndy.dev).
+ * Uses ONE optical AGSL refraction pass with minimal surface tint so underlying
+ * posters bend crisply through the glass instead of turning flat gray.
  */
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
     shape: Shape = CircleShape,
-    cornerRadius: Dp = 32.dp,
+    cornerRadius: Dp = 31.5.dp,
     glassOpacity: Int = 26,
-    blurDp: Dp = 6.dp,
-    refractionDp: Dp = 24.dp,
+    blurDp: Dp = 3.5.dp,
+    refractionDp: Dp = 26.dp,
     backdrop: LiquidBackdropState? = LocalLiquidBackdrop.current,
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit,
@@ -94,21 +95,13 @@ fun GlassSurface(
     val ratio = (glassOpacity.coerceIn(0, 100)) / 100f
     val hasLiveBackdrop = backdrop != null && backdrop.hasRecorded
 
-    val bodyTint = if (hasLiveBackdrop) {
-        if (palette.isLight) Color.White.copy(alpha = 0.22f + ratio * 0.24f)
-        else palette.glassBaseTint.copy(alpha = 0.12f + ratio * 0.24f)
-    } else {
-        if (palette.isLight) Color.White.copy(alpha = 0.86f)
-        else palette.card.copy(alpha = 0.78f + ratio * 0.18f)
-    }
-
     Box(
         modifier = modifier
             .shadow(
-                elevation = if (palette.isLight) 16.dp else 20.dp,
+                elevation = if (palette.isLight) 16.dp else 22.dp,
                 shape = shape,
-                ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.18f else 0.58f),
-                spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.24f else 0.75f),
+                ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.18f else 0.62f),
+                spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.24f else 0.80f),
             )
             .clip(shape),
         contentAlignment = contentAlignment,
@@ -123,25 +116,35 @@ fun GlassSurface(
                 refractionDp = refractionDp,
                 modifier = Modifier.matchParentSize(),
             )
+        } else {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(
+                        if (palette.isLight) Color.White.copy(alpha = 0.88f)
+                        else Color(0xFF1C1C1E).copy(alpha = 0.82f + ratio * 0.14f)
+                    )
+            )
         }
 
+        // Ultra-subtle optical surface gloss & crisp Fresnel rim (NO heavy muddy fill!)
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color.White.copy(alpha = if (palette.isLight) 0.24f else 0.14f),
-                        0.45f to bodyTint,
-                        1.0f to bodyTint,
+                        0.0f to Color.White.copy(alpha = if (palette.isLight) 0.22f else 0.11f),
+                        0.32f to Color.White.copy(alpha = if (palette.isLight) 0.06f else 0.02f),
+                        1.0f to Color.Transparent,
                     )
                 )
                 .border(
-                    width = 0.9.dp,
+                    width = 0.85.dp,
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            palette.glassRimTop.copy(alpha = if (palette.isLight) 0.95f else 0.68f),
-                            Color.White.copy(alpha = if (palette.isLight) 0.40f else 0.12f),
-                            palette.glassRimBottom,
+                            Color.White.copy(alpha = if (palette.isLight) 0.90f else 0.42f),
+                            Color.White.copy(alpha = if (palette.isLight) 0.24f else 0.08f),
+                            Color.White.copy(alpha = if (palette.isLight) 0.50f else 0.22f),
                         )
                     ),
                     shape = shape,
@@ -153,18 +156,19 @@ fun GlassSurface(
 }
 
 /**
- * SINGLE unified iOS 26 Liquid Glass Tab Bar matching CNDY1390/liquid-glass-surfaces (glass.cndy.dev):
- * - ONE clean capsule containing all 4 tabs close together: Início · Novidades · Buscar · Perfil
- * - NO separate floating search button!
- * - Interactive lift-on-press + spring-physics sliding glass lens with caustic glow
- * - Profile avatar face lives ONLY here!
+ * Floating Liquid Glass Dock matching:
+ * - CNDY1390/liquid-glass-surfaces (glass.cndy.dev): single draggable capsule,
+ *   lift-on-press droplet lens with spring physics and real-time refraction shader.
+ * - teste_interface_fa656085.html: NO text labels, compact 282x63dp capsule,
+ *   custom outline→filled icons (Home with parallel roof, Library bars, Search lens),
+ *   and SQUARE rounded (8dp) profile avatar at matching 32dp size.
  */
 @Composable
 fun DockBar(
     active: DockTab,
     searchOpen: Boolean = false,
     onChange: (DockTab) -> Unit,
-    icons: Map<DockTab, ImageVector>,
+    icons: Map<DockTab, ImageVector> = emptyMap(),
     glassOpacity: Int = 26,
     compact: Boolean = false,
     hidden: Boolean = false,
@@ -185,24 +189,24 @@ fun DockBar(
     val animatedPos by animateFloatAsState(
         targetValue = targetFraction,
         animationSpec = spring(
-            dampingRatio = if (dragging) 0.92f else 0.64f,
-            stiffness = if (dragging) 980f else 380f,
+            dampingRatio = if (dragging) 0.90f else 0.62f,
+            stiffness = if (dragging) 1050f else 390f,
         ),
         label = "dockPillPos",
     )
     val lift by animateFloatAsState(
         targetValue = if (dragging) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.70f, stiffness = 460f),
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
         label = "dockPillLift",
     )
 
     val capsuleHeight: Dp by animateDpAsState(
-        targetValue = if (compact) 52.dp else 64.dp,
+        targetValue = if (compact) 52.dp else 63.dp,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
         label = "capsuleHeight",
     )
     val maxBarWidth: Dp by animateDpAsState(
-        targetValue = if (compact) 254.dp else 318.dp,
+        targetValue = if (compact) 232.dp else 282.dp,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
         label = "capsuleMaxWidth",
     )
@@ -217,8 +221,14 @@ fun DockBar(
         label = "dockHideAlpha",
     )
 
-    val activeTint = palette.accent
-    val idleTint = if (palette.isLight) Color(0xFF1C1C22).copy(alpha = 0.84f) else Color.White.copy(alpha = 0.92f)
+    val iconSize: Dp by animateDpAsState(
+        targetValue = if (compact) 26.dp else 31.dp,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 380f),
+        label = "dockIconSize",
+    )
+
+    val activeColor = if (palette.isLight) Color(0xFF0A0A0D) else Color.White
+    val inactiveColor = if (palette.isLight) Color(0xFF5D6672) else Color(0xFF6C7883)
 
     Box(
         modifier = modifier
@@ -232,21 +242,20 @@ fun DockBar(
         GlassSurface(
             modifier = Modifier
                 .widthIn(max = maxBarWidth)
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .fillMaxWidth(if (compact) 0.64f else 0.76f)
                 .height(capsuleHeight),
             shape = CircleShape,
             cornerRadius = capsuleHeight / 2,
             glassOpacity = glassOpacity,
-            blurDp = 6.dp,
-            refractionDp = 24.dp,
+            blurDp = 3.5.dp,
+            refractionDp = 26.dp,
             backdrop = backdrop,
             contentAlignment = Alignment.Center,
         ) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(4.dp)
+                    .padding(horizontal = 4.dp, vertical = 3.5.dp)
                     .pointerInput(allTabs) {
                         detectHorizontalDragGestures(
                             onDragStart = { offset ->
@@ -270,7 +279,7 @@ fun DockBar(
             ) {
                 val cellWidth = maxWidth / allTabs.size
 
-                // Subtle optical caustic glow beneath the sliding lens
+                // Subtle luminous caustic glow tracking the droplet lens
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -279,7 +288,7 @@ fun DockBar(
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        activeTint.copy(alpha = (if (palette.isLight) 0.14f else 0.20f) + lift * 0.20f),
+                                        activeColor.copy(alpha = (if (palette.isLight) 0.08f else 0.14f) + lift * 0.14f),
                                         Color.Transparent,
                                     ),
                                     center = Offset(cx, size.height * 0.5f),
@@ -291,15 +300,15 @@ fun DockBar(
                         },
                 )
 
-                // CNDY1390-style lift-on-press liquid lens droplet
+                // CNDY1390-style lift-on-press liquid lens pill inside the capsule
                 Box(
                     modifier = Modifier
                         .offset(x = cellWidth * animatedPos)
                         .width(cellWidth)
                         .fillMaxHeight()
                         .graphicsLayer {
-                            scaleX = 1f + lift * 0.09f
-                            scaleY = 1f + lift * 0.14f
+                            scaleX = 1f + lift * 0.11f
+                            scaleY = 1f + lift * 0.16f
                         }
                         .clip(CircleShape)
                         .background(
@@ -307,12 +316,12 @@ fun DockBar(
                                 if (palette.isLight) {
                                     listOf(
                                         Color.White.copy(alpha = 0.72f + lift * 0.18f),
-                                        Color.Black.copy(alpha = 0.05f + lift * 0.05f),
+                                        Color.Black.copy(alpha = 0.06f + lift * 0.04f),
                                     )
                                 } else {
                                     listOf(
-                                        Color.White.copy(alpha = 0.26f + lift * 0.12f),
-                                        Color.White.copy(alpha = 0.11f + lift * 0.06f),
+                                        Color.White.copy(alpha = 0.22f + lift * 0.14f),
+                                        Color.White.copy(alpha = 0.10f + lift * 0.06f),
                                     )
                                 }
                             )
@@ -323,7 +332,7 @@ fun DockBar(
                                 if (palette.isLight) {
                                     listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.08f))
                                 } else {
-                                    listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.12f))
+                                    listOf(Color.White.copy(alpha = 0.44f), Color.White.copy(alpha = 0.10f))
                                 }
                             ),
                             shape = CircleShape,
@@ -337,76 +346,228 @@ fun DockBar(
                     val hoveredIdx = animatedPos.roundToInt().coerceIn(0, allTabs.lastIndex)
                     allTabs.forEachIndexed { idx, tab ->
                         val focused = idx == hoveredIdx
-                        val tint = if (focused) activeTint else idleTint
-                        val iconScale by animateFloatAsState(
-                            targetValue = if (focused) 1.09f + lift * 0.08f else 1f,
-                            animationSpec = spring(dampingRatio = 0.56f, stiffness = 420f),
-                            label = "iconScale_$idx",
+                        val iconColor = if (focused) activeColor else inactiveColor
+                        val interaction = remember { MutableInteractionSource() }
+                        val pressed by interaction.collectIsPressedAsState()
+                        val itemScale by animateFloatAsState(
+                            targetValue = when {
+                                pressed -> 0.86f
+                                focused -> 1.06f + lift * 0.08f
+                                else -> 1f
+                            },
+                            animationSpec = spring(dampingRatio = 0.56f, stiffness = 460f),
+                            label = "dockIconScale_$idx",
                         )
 
-                        Column(
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .clip(CircleShape)
                                 .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
+                                    interactionSource = interaction,
                                     indication = null,
                                 ) { onChange(tab) },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
+                            contentAlignment = Alignment.Center,
                         ) {
                             Box(
                                 modifier = Modifier.graphicsLayer {
-                                    scaleX = iconScale
-                                    scaleY = iconScale
+                                    scaleX = itemScale
+                                    scaleY = itemScale
                                 },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (tab == DockTab.Profile && !avatar.isNullOrBlank() &&
-                                    (avatar.startsWith("http") || avatar.startsWith("file:///android_asset/") || avatar.endsWith(".webp"))
-                                ) {
-                                    AsyncImage(
-                                        model = avatar,
-                                        contentDescription = tab.label,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .size(24.dp)
-                                            .clip(CircleShape)
-                                            .border(
-                                                width = if (focused) 2.dp else 1.dp,
-                                                color = if (focused) activeTint else idleTint.copy(alpha = 0.48f),
-                                                shape = CircleShape,
-                                            ),
+                                when (tab) {
+                                    DockTab.Home -> HomeGlyph(
+                                        active = focused,
+                                        color = iconColor,
+                                        modifier = Modifier.size(iconSize),
                                     )
-                                } else {
-                                    Icon(
-                                        imageVector = icons[tab] ?: Icons.Filled.Search,
-                                        contentDescription = tab.label,
-                                        tint = tint,
-                                        modifier = Modifier.size(22.dp),
+                                    DockTab.News -> LibraryGlyph(
+                                        active = focused,
+                                        color = iconColor,
+                                        modifier = Modifier.size(iconSize),
+                                    )
+                                    DockTab.Search -> SearchGlyph(
+                                        active = focused,
+                                        color = iconColor,
+                                        modifier = Modifier.size(iconSize),
+                                    )
+                                    DockTab.Profile -> SquareAvatarIcon(
+                                        avatar = avatar,
+                                        active = focused,
+                                        borderColor = iconColor,
+                                        size = iconSize,
                                     )
                                 }
-                            }
-                            AnimatedVisibility(
-                                visible = !compact,
-                                enter = fadeIn(tween(180)) + expandVertically(),
-                                exit = fadeOut(tween(120)) + shrinkVertically(),
-                            ) {
-                                Text(
-                                    text = tab.label,
-                                    color = tint,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = if (focused) FontWeight.Bold else FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(top = 1.dp),
-                                )
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Exact Home glyph from teste_interface_fa656085.html:
+ * - Inactive: outline house (`M4.5 12.5 L12 5 L19.5 12.5 V21.5 H14 V14.5 H10 V21.5 H4.5 Z`)
+ * - Active: filled house + parallel outer roof stroke (`M2 10.5 L12 0.5 L22 10.5`)
+ */
+@Composable
+private fun HomeGlyph(active: Boolean, color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val sx = size.width / 24f
+        val sy = size.height / 24f
+        val strokeW = 1.65f * sx
+
+        val house = Path().apply {
+            moveTo(4.5f * sx, 12.5f * sy)
+            lineTo(12f * sx, 5f * sy)
+            lineTo(19.5f * sx, 12.5f * sy)
+            lineTo(19.5f * sx, 21.5f * sy)
+            lineTo(14f * sx, 21.5f * sy)
+            lineTo(14f * sx, 14.5f * sy)
+            lineTo(10f * sx, 14.5f * sy)
+            lineTo(10f * sx, 21.5f * sy)
+            lineTo(4.5f * sx, 21.5f * sy)
+            close()
+        }
+        if (active) {
+            drawPath(path = house, color = color)
+            val roof = Path().apply {
+                moveTo(2f * sx, 10.5f * sy)
+                lineTo(12f * sx, 0.8f * sy)
+                lineTo(22f * sx, 10.5f * sy)
+            }
+            drawPath(
+                path = roof,
+                color = color,
+                style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
+        drawPath(
+            path = house,
+            color = color,
+            style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+/**
+ * Exact Library/Novidades glyph from teste_interface_fa656085.html:
+ * - Two solid horizontal bars stacked on top
+ * - Bottom rounded rectangle: outline when inactive -> solid filled when active
+ */
+@Composable
+private fun LibraryGlyph(active: Boolean, color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val sx = size.width / 24f
+        val sy = size.height / 24f
+        val strokeW = 1.65f * sx
+
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(7.5f * sx, 3f * sy),
+            size = Size(9f * sx, 1.65f * sy),
+            cornerRadius = CornerRadius(0.85f * sx, 0.85f * sy),
+        )
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(5f * sx, 7.5f * sy),
+            size = Size(14f * sx, 1.65f * sy),
+            cornerRadius = CornerRadius(0.85f * sx, 0.85f * sy),
+        )
+        if (active) {
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(2f * sx, 12f * sy),
+                size = Size(20f * sx, 9f * sy),
+                cornerRadius = CornerRadius(2.5f * sx, 2.5f * sy),
+            )
+        }
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(2f * sx, 12f * sy),
+            size = Size(20f * sx, 9f * sy),
+            cornerRadius = CornerRadius(2.5f * sx, 2.5f * sy),
+            style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+/**
+ * Exact Search glyph from teste_interface_fa656085.html:
+ * Clean crisp magnifying glass outline (slightly bolder stroke when active).
+ */
+@Composable
+private fun SearchGlyph(active: Boolean, color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val sx = size.width / 24f
+        val sy = size.height / 24f
+        val strokeW = (if (active) 2.2f else 1.65f) * sx
+
+        drawCircle(
+            color = color,
+            radius = 7f * sx,
+            center = Offset(11f * sx, 11f * sy),
+            style = Stroke(width = strokeW),
+        )
+        drawLine(
+            color = color,
+            start = Offset(16.5f * sx, 16.5f * sy),
+            end = Offset(21.5f * sx, 21.5f * sy),
+            strokeWidth = strokeW,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+/**
+ * Exact Square-Rounded Avatar from teste_interface_fa656085.html:
+ * `border-radius: 8px`, `2px` border matching active/inactive color, subtle white glow when active.
+ */
+@Composable
+private fun SquareAvatarIcon(
+    avatar: String?,
+    active: Boolean,
+    borderColor: Color,
+    size: Dp,
+) {
+    val outerShape = RoundedCornerShape(8.dp)
+    val innerShape = RoundedCornerShape(6.dp)
+    Box(
+        modifier = Modifier
+            .size(size)
+            .then(
+                if (active) {
+                    Modifier.shadow(
+                        elevation = 10.dp,
+                        shape = outerShape,
+                        ambientColor = Color.White.copy(alpha = 0.55f),
+                        spotColor = Color.White.copy(alpha = 0.65f),
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .border(width = 2.dp, color = borderColor, shape = outerShape)
+            .padding(2.dp)
+            .clip(innerShape)
+            .background(Color(0xFF2C2C2E)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!avatar.isNullOrBlank() &&
+            (avatar.startsWith("http") || avatar.startsWith("file:///android_asset/") || avatar.endsWith(".webp") || avatar.endsWith(".png") || avatar.endsWith(".jpg"))
+        ) {
+            AsyncImage(
+                model = avatar,
+                contentDescription = "Perfil",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Text(avatar?.takeIf { it.isNotBlank() } ?: "👤", fontSize = 16.sp)
         }
     }
 }

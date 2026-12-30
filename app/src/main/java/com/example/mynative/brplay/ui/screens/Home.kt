@@ -1,15 +1,14 @@
 package com.example.mynative.brplay.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -27,7 +26,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -270,7 +269,7 @@ fun HomeScreen(
             }
         }
 
-        // Themed top header bar with soft shadow & smooth downward gradient fade
+        // Seamless tall feathered gradient top header (NO hard straight line cutoff!)
         AnimatedVisibility(
             visible = headerVisible,
             enter = fadeIn(tween(180)) + slideInVertically(
@@ -283,167 +282,305 @@ fun HomeScreen(
             ),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            Column(Modifier.fillMaxWidth()) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(palette.bg.copy(alpha = 0.94f))
-                        .statusBarsPadding()
-                        .padding(horizontal = 16.dp)
-                        .padding(top = 6.dp, bottom = 10.dp),
-                ) {
-                    Text(
-                        "BRPlay",
-                        color = RedNetflix,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = (-0.8).sp,
-                        modifier = Modifier.clickable {
-                            activeFilter = "home"
-                            activeCategory = ""
-                        },
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to palette.bg.copy(alpha = if (palette.isLight) 0.92f else 0.90f),
+                            0.36f to palette.bg.copy(alpha = if (palette.isLight) 0.72f else 0.68f),
+                            0.72f to palette.bg.copy(alpha = if (palette.isLight) 0.30f else 0.28f),
+                            1.0f to Color.Transparent,
+                        )
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        AnimatedVisibility(
-                            visible = activeFilter != "home",
-                            enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.78f) + expandHorizontally(),
-                            exit = fadeOut(tween(110)) + scaleOut(targetScale = 0.78f) + shrinkHorizontally(),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(palette.card)
-                                    .border(0.8.dp, palette.divider, CircleShape)
-                                    .clickable {
-                                        activeFilter = "home"
-                                        activeCategory = ""
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(Icons.Filled.Close, "Limpar", tint = palette.textHigh, modifier = Modifier.size(17.dp))
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 6.dp, bottom = 26.dp),
+            ) {
+                Text(
+                    "BRPlay",
+                    color = RedNetflix,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = (-0.8).sp,
+                    modifier = Modifier.clickable {
+                        activeFilter = "home"
+                        activeCategory = ""
+                    },
+                )
+                Spacer(Modifier.height(8.dp))
+
+                // Exact index_app_79cb709b.html sliding Séries / Filmes / Categorias choreography
+                val isSeries = activeFilter == "series"
+                val isMovies = activeFilter == "movies"
+                val isFiltered = isSeries || isMovies
+
+                val closeScale by animateFloatAsState(
+                    targetValue = if (isFiltered) 1f else 0f,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+                    label = "closeScale",
+                )
+                val seriesOffsetX by animateDpAsState(
+                    targetValue = if (isSeries) 38.dp else 0.dp,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
+                    label = "seriesOffset",
+                )
+                val moviesOffsetX by animateDpAsState(
+                    targetValue = if (isMovies) 38.dp else 80.dp,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
+                    label = "moviesOffset",
+                )
+                val seriesAlpha by animateFloatAsState(
+                    targetValue = if (isMovies) 0f else 1f,
+                    animationSpec = tween(220),
+                    label = "seriesAlpha",
+                )
+                val moviesAlpha by animateFloatAsState(
+                    targetValue = if (isSeries) 0f else 1f,
+                    animationSpec = tween(220),
+                    label = "moviesAlpha",
+                )
+                val categoriesAlpha by animateFloatAsState(
+                    targetValue = if (isFiltered) 0f else 1f,
+                    animationSpec = tween(180),
+                    label = "catsAlpha",
+                )
+                val allCatsScale by animateFloatAsState(
+                    targetValue = if (isFiltered) 1f else 0f,
+                    animationSpec = spring(dampingRatio = 0.74f, stiffness = 380f),
+                    label = "allCatsScale",
+                )
+                val allCatsOffsetX by animateDpAsState(
+                    targetValue = if (isFiltered) 122.dp else 138.dp,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
+                    label = "allCatsOffset",
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(38.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    // Fixed left ✕ close button (scales in when Séries or Filmes is active)
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .graphicsLayer {
+                                scaleX = closeScale
+                                scaleY = closeScale
+                                alpha = closeScale
                             }
-                        }
+                            .clip(CircleShape)
+                            .background(palette.card.copy(alpha = 0.85f))
+                            .border(0.8.dp, palette.divider, CircleShape)
+                            .clickable(enabled = isFiltered) {
+                                activeFilter = "home"
+                                activeCategory = ""
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Close, "Fechar", tint = palette.textHigh, modifier = Modifier.size(16.dp))
+                    }
 
-                        AnimatedVisibility(
-                            visible = activeFilter == "home" || activeFilter == "series",
-                            enter = fadeIn(tween(160)) + expandHorizontally(),
-                            exit = fadeOut(tween(110)) + shrinkHorizontally(),
-                        ) {
-                            HomePill(
-                                label = "Séries",
-                                active = activeFilter == "series",
-                            ) { activeFilter = if (activeFilter == "series") "home" else "series" }
-                        }
+                    // Séries pill (slides right to clear ✕ when selected)
+                    Box(
+                        modifier = Modifier
+                            .offset(x = seriesOffsetX)
+                            .graphicsLayer { alpha = seriesAlpha },
+                    ) {
+                        HomePill(
+                            label = "Séries",
+                            active = isSeries,
+                            onClick = {
+                                if (seriesAlpha > 0.2f) {
+                                    activeFilter = if (isSeries) "home" else "series"
+                                }
+                            },
+                        )
+                    }
 
-                        AnimatedVisibility(
-                            visible = activeFilter == "home" || activeFilter == "movies",
-                            enter = fadeIn(tween(160)) + expandHorizontally(),
-                            exit = fadeOut(tween(110)) + shrinkHorizontally(),
-                        ) {
-                            HomePill(
-                                label = "Filmes",
-                                active = activeFilter == "movies",
-                            ) { activeFilter = if (activeFilter == "movies") "home" else "movies" }
-                        }
+                    // Filmes pill (slides left to ✕ position when selected)
+                    Box(
+                        modifier = Modifier
+                            .offset(x = moviesOffsetX)
+                            .graphicsLayer { alpha = moviesAlpha },
+                    ) {
+                        HomePill(
+                            label = "Filmes",
+                            active = isMovies,
+                            onClick = {
+                                if (moviesAlpha > 0.2f) {
+                                    activeFilter = if (isMovies) "home" else "movies"
+                                }
+                            },
+                        )
+                    }
 
+                    // Default Categorias pill
+                    Box(
+                        modifier = Modifier
+                            .offset(x = 160.dp)
+                            .graphicsLayer {
+                                alpha = categoriesAlpha
+                                scaleX = 0.9f + 0.1f * categoriesAlpha
+                                scaleY = 0.9f + 0.1f * categoriesAlpha
+                            },
+                    ) {
                         HomePill(
                             label = if (activeFilter == "category" && activeCategory.isNotBlank()) activeCategory else "Categorias",
                             active = activeFilter == "category",
                             showChevron = true,
-                        ) { categoriesOpen = true }
+                            onClick = { if (!isFiltered) categoriesOpen = true },
+                        )
+                    }
+
+                    // "Todas as categorias ▾" pill revealed beside active Séries / Filmes pill
+                    Box(
+                        modifier = Modifier
+                            .offset(x = allCatsOffsetX)
+                            .graphicsLayer {
+                                scaleX = allCatsScale
+                                scaleY = allCatsScale
+                                alpha = allCatsScale
+                            },
+                    ) {
+                        HomePill(
+                            label = if (activeCategory.isNotBlank()) activeCategory else "Todas as categorias",
+                            active = false,
+                            showChevron = true,
+                            onClick = { if (isFiltered) categoriesOpen = true },
+                        )
                     }
                 }
-                // Soft themed shadow + smooth gradient feathering underneath the bar
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(18.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to palette.bg.copy(alpha = 0.88f),
-                                0.55f to palette.bg.copy(alpha = 0.30f),
-                                1.0f to Color.Transparent,
-                            )
-                        )
-                )
             }
         }
 
-        // Full-screen Categories picker modal
+        // Centered frosted glass Genres modal card matching index_app_79cb709b.html
         AnimatedVisibility(
             visible = categoriesOpen,
-            enter = fadeIn(tween(200)) + slideInVertically(
-                animationSpec = spring(dampingRatio = 0.85f, stiffness = 360f),
-                initialOffsetY = { it / 14 },
-            ),
+            enter = fadeIn(tween(200)),
             exit = fadeOut(tween(150)),
         ) {
+            var pendingCategory by remember(activeCategory, categoriesOpen) { mutableStateOf(activeCategory) }
+
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(palette.bg.copy(alpha = 0.97f)),
+                    .background(Color.Black.copy(alpha = if (palette.isLight) 0.42f else 0.56f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { categoriesOpen = false },
+                    ),
+                contentAlignment = Alignment.Center,
             ) {
-                Column(Modifier.fillMaxSize().statusBarsPadding()) {
-                    Box(
-                        Modifier.fillMaxWidth().padding(vertical = 20.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("Categorias", color = palette.textHigh, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
-                    }
-                    LazyColumn(
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(DEFAULT_CATEGORIES) { cat ->
-                            val isSelected = activeFilter == "category" && activeCategory == cat
+                val modalShape = RoundedCornerShape(20.dp)
+                Column(
+                    Modifier
+                        .animateEnterExit(
+                            enter = scaleIn(
+                                initialScale = 0.84f,
+                                animationSpec = spring(dampingRatio = 0.72f, stiffness = 340f),
+                            ) + fadeIn(tween(200)),
+                            exit = scaleOut(targetScale = 0.88f, animationSpec = tween(140)) + fadeOut(tween(140)),
+                        )
+                        .fillMaxWidth(0.90f)
+                        .height(520.dp)
+                        .shadow(24.dp, modalShape)
+                        .clip(modalShape)
+                        .background(
+                            if (palette.isLight) Color.White.copy(alpha = 0.92f)
+                            else Color(0xFF1E1E22).copy(alpha = 0.88f)
+                        )
+                        .border(
+                            1.dp,
+                            if (palette.isLight) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.25f),
+                            modalShape,
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { /* absorb clicks */ },
+                ) {
+                        // Header: Gêneros + circular ✕
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Gêneros", color = palette.textHigh, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                             Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(54.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(if (isSelected) palette.accent.copy(alpha = 0.16f) else palette.card)
-                                    .border(0.7.dp, if (isSelected) palette.accent else palette.divider, RoundedCornerShape(16.dp))
-                                    .clickable {
-                                        activeCategory = cat
-                                        activeFilter = "category"
-                                        categoriesOpen = false
-                                    },
+                                Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(if (palette.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.12f))
+                                    .clickable { categoriesOpen = false },
                                 contentAlignment = Alignment.Center,
                             ) {
+                                Icon(Icons.Filled.Close, "Fechar", tint = palette.textHigh, modifier = Modifier.size(17.dp))
+                            }
+                        }
+                        Box(Modifier.fillMaxWidth().height(0.8.dp).background(palette.divider))
+
+                        // Scrollable list
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            items(DEFAULT_CATEGORIES) { cat ->
+                                val isSelected = pendingCategory == cat
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isSelected) palette.textHigh.copy(alpha = 0.14f) else Color.Transparent)
+                                        .clickable { pendingCategory = cat }
+                                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                                ) {
+                                    Text(
+                                        cat,
+                                        color = if (isSelected) palette.textHigh else palette.textMid,
+                                        fontSize = 15.5.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    )
+                                }
+                            }
+                        }
+
+                        // Footer: White pill "Aplicar"
+                        Box(Modifier.fillMaxWidth().height(0.8.dp).background(palette.divider))
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                        ) {
+                            Button(
+                                onClick = {
+                                    if (pendingCategory.isNotBlank()) {
+                                        activeCategory = pendingCategory
+                                        activeFilter = "category"
+                                    }
+                                    categoriesOpen = false
+                                },
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (palette.isLight) Color(0xFF111114) else Color.White,
+                                ),
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                            ) {
                                 Text(
-                                    cat,
-                                    color = if (isSelected) palette.accent else palette.textHigh,
-                                    fontSize = 17.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                    "Aplicar",
+                                    color = if (palette.isLight) Color.White else Color.Black,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
                                 )
                             }
                         }
                     }
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(vertical = 22.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            Modifier
-                                .size(58.dp)
-                                .clip(CircleShape)
-                                .background(palette.textHigh)
-                                .clickable { categoriesOpen = false },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Filled.Close, "Fechar", tint = palette.bg, modifier = Modifier.size(26.dp))
-                        }
-                    }
-                }
             }
         }
     }
