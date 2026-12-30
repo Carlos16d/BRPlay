@@ -104,6 +104,4 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.4.1")
     implementation("androidx.media3:media3-session:1.4.1")
 
-    // Motor de torrent/magnet (libtorrent4j). A integração do player fica em player/TorrentEngine.kt.
-    implementation("org.libtorrent4j:libtorrent4j-android:2.0.11.0")
 }
