@@ -6,7 +6,7 @@ App de streaming **100% nativo Android**, sem WebView:
 - Media3/ExoPlayer para MP4/HLS e controle nativo de velocidade
 - Room para catálogo/perfis locais; DataStore para preferências
 - Retrofit + TMDB para busca de títulos e pôsteres
-- Libtorrent4j declarado como motor de magnet/.torrent
+- Sem dependência de biblioteca torrent nesta etapa; o motor próprio será encaixado depois no ponto reservado
 - 262 avatares Netflix WebP transparentes em `app/src/main/assets/avatars/netflix/`
 
 O projeto web anterior foi arquivado em `legacy-web/` e não participa da build Android.
@@ -80,4 +80,4 @@ O Painel Admin cadastra título, pôster, sinopse, URLs diretas, magnet, `.torre
 
 ## Estado do suporte a torrent/magnet
 
-A dependência `org.libtorrent4j:libtorrent4j-android` está declarada e `player/TorrentEngine.kt` é o ponto único de detecção/integração. URLs de vídeo direto (mp4/m3u8) abrem no ExoPlayer; magnet/.torrent entram na fila do motor nativo e o serviço de streaming local ao ExoPlayer deve ser conectado no aparelho antes do uso final.
+Nesta etapa o build não declara `org.libtorrent4j` e não usa WebView. URLs diretas de vídeo (MP4/HLS) abrem no Media3/ExoPlayer. Itens com magnet ou `.torrent` apenas mostram um aviso no player; `player/TorrentEngine.kt` permanece como ponto reservado para você portar o seu próprio motor de streaming depois, sem travar a build com uma biblioteca removida.

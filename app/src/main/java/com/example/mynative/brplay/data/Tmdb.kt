@@ -1,6 +1,7 @@
 package com.example.mynative.brplay.data
 
 import kotlinx.serialization.Serializable
+import okhttp3.ResponseBody
 import retrofit2.http.GET
 import retrofit2.http.Query
 
@@ -27,7 +28,7 @@ interface TmdbApi {
         @Query("query") query: String,
         @Query("include_adult") adult: Boolean = false,
         @Query("language") language: String = "pt-BR",
-    ): TmdbResponse
+    ): ResponseBody
 }
 
 object Tmdb {

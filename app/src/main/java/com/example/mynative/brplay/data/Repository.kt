@@ -5,15 +5,14 @@ import com.example.mynative.brplay.BuildConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import okhttp3.ResponseBody
 import retrofit2.Retrofit
-import retrofit2.converter.kotlinx.serialization.JsonConverterFactory
 
 class CatalogRepository(context: Context) {
-    private val dao = CatalogDatabase.get(context).dao
+    private val dao = CatalogDatabase.get(context).dao()
     private val prefs = Prefs(context)
     private val api: TmdbApi = Retrofit.Builder()
         .baseUrl(Tmdb.BASE)
-        .addConverterFactory(JsonConverterFactory.create(json))
         .build()
         .create(TmdbApi::class.java)
 
@@ -76,7 +75,9 @@ class CatalogRepository(context: Context) {
     suspend fun searchTmdb(query: String, section: String = "Em Alta"): List<Movie> {
         if (BuildConfig.TMDB_API_KEY.isBlank() || query.isBlank()) return emptyList()
         return runCatching {
-            api.search(BuildConfig.TMDB_API_KEY, query).results
+            val body: ResponseBody = api.search(BuildConfig.TMDB_API_KEY, query)
+            val response = json.decodeFromString(TmdbResponse.serializer(), body.string())
+            response.results
                 .filter { !it.poster_path.isNullOrBlank() }
                 .take(20)
                 .map { Tmdb.itemToMovie(it, section) }

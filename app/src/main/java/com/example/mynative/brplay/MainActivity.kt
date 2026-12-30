@@ -14,7 +14,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsStateWithLifecycle
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,9 +63,9 @@ private fun AppRoot() {
     val repo = remember { CatalogRepository(context.applicationContext) }
     val scope = rememberCoroutineScope()
 
-    val appData by repo.appData.collectAsStateWithLifecycle(AppData())
-    val profiles by repo.profiles.collectAsStateWithLifecycle<List<Profile>>(emptyList())
-    val activeId by repo.activeProfileId.collectAsStateWithLifecycle(null)
+    val appData by repo.appData.collectAsState(initial = AppData())
+    val profiles by repo.profiles.collectAsState(initial = emptyList())
+    val activeId by repo.activeProfileId.collectAsState(initial = null)
 
     var route by remember { mutableStateOf<Route>(Route.Login) }
     var tab by remember { mutableStateOf(DockTab.Home) }

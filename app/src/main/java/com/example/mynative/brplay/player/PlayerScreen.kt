@@ -129,7 +129,8 @@ fun PlayerScreen(url: String, title: String, onBack: () -> Unit) {
                 }
                 Text(title, color = Color.White, fontSize = 18.sp, modifier = Modifier.padding(12.dp))
                 Text(
-                    TorrentEngine.describe(url),
+                    if (isTorrent) "Magnet/.torrent detectado. Conecte aqui o seu próprio motor de streaming torrent."
+                    else "Nenhum stream direto disponível para este item.",
                     color = Color.White.copy(alpha = 0.75f),
                     fontSize = 14.sp,
                 )
