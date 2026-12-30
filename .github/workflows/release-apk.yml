@@ -42,8 +42,6 @@ env:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    env:
-      TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -67,6 +65,8 @@ jobs:
           SDKMANAGER=$(command -v sdkmanager || ls "${SDK_ROOT}"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | tail -n 1)
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
           "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          echo "${SDK_ROOT}/platform-tools" >> "$GITHUB_PATH"
+          echo "${SDK_ROOT}/build-tools/34.0.0" >> "$GITHUB_PATH"
 
       - name: Version metadata
         id: version
@@ -86,6 +86,8 @@ jobs:
           echo "code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Aviso de chave TMDB ausente
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
         if: ${{ env.TMDB_API_KEY == '' }}
         run: echo "::warning::Secret TMDB_API_KEY ausente; a busca TMDB fica desativada neste APK."
 
