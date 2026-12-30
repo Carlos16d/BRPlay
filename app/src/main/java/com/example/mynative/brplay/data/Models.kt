@@ -34,6 +34,8 @@ data class Movie(
     val mediaType: String = "movie", // "movie" or "tv"
     val title: String = "",
     val imageUrl: String = "",
+    val logoUrl: String = "",
+    val backdropUrl: String = "",
     val trailerUrl: String = "",
     val videoUrls: List<String> = emptyList(),
     val audioUrls: List<String> = emptyList(),
@@ -56,8 +58,16 @@ data class Movie(
     val hasNewEpisodes: Boolean = false,
     val dubbingAdded: Boolean = false,
     val section: String = "Em Alta",
-    val pageName: String = "Home", // "Home", "Séries", "Filmes", "Novidades", or custom page
+    val pageName: String = "Home", // Primary destination page
+    val visibleIn: List<String> = emptyList(), // Extra pages where this title also appears
 )
+
+fun Movie.isVisibleOnPage(target: String): Boolean =
+    pageName.equals(target, ignoreCase = true) ||
+        visibleIn.any { it.equals(target, ignoreCase = true) }
+
+fun Movie.allTargetPages(): List<String> =
+    (listOf(pageName.ifBlank { "Home" }) + visibleIn).distinctBy { it.lowercase() }
 
 @Serializable
 data class Banner(
@@ -115,6 +125,12 @@ data class TmdbPosterOption(
     val url: String,
     val lang: String, // "pt", "en", "es", "ja", or "none"
     val voteAverage: Double = 0.0,
+)
+
+data class TmdbMediaImages(
+    val posters: List<TmdbPosterOption> = emptyList(),
+    val logos: List<TmdbPosterOption> = emptyList(),
+    val backdrops: List<TmdbPosterOption> = emptyList(),
 )
 
 data class TmdbDetailedMeta(

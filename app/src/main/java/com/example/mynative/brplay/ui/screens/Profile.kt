@@ -17,15 +17,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Palette
@@ -44,8 +47,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.mynative.brplay.data.AvatarCatalog
 import com.example.mynative.brplay.data.Movie
 import com.example.mynative.brplay.data.Profile
 import com.example.mynative.brplay.data.ThemeMode
@@ -63,6 +68,10 @@ fun ProfileScreen(
     glassOpacity: Int = 26,
     onChangeTheme: (ThemeMode) -> Unit = {},
     onChangeGlassOpacity: (Int) -> Unit = {},
+    onSelectProfile: (Profile) -> Unit = {},
+    onCreateProfile: (String, String) -> Unit = { _, _ -> },
+    onUpdateProfile: (Profile) -> Unit = {},
+    onDeleteProfile: (Long) -> Unit = {},
     onSwitch: () -> Unit,
     onLogout: () -> Unit,
     onOpen: (Movie) -> Unit,
@@ -70,6 +79,8 @@ fun ProfileScreen(
 ) {
     val palette = LocalBrPlayPalette.current
     var settingsOpen by remember { mutableStateOf(false) }
+    var editingProfile by remember { mutableStateOf<Profile?>(null) }
+    var creatingNew by remember { mutableStateOf(false) }
 
     LazyColumn(
         contentPadding = PaddingValues(bottom = 136.dp),
@@ -78,63 +89,170 @@ fun ProfileScreen(
             .background(palette.bg)
             .statusBarsPadding(),
     ) {
-        // Minimal centered Apple/Netflix Profile Header
+        // Modern centered Netflix/Apple profile hero with direct avatar edit badge
         item {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 30.dp, bottom = 22.dp, start = 20.dp, end = 20.dp),
+                    .padding(top = 26.dp, bottom = 18.dp, start = 20.dp, end = 20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (profile != null) {
-                    AvatarTile(
-                        avatar = profile.avatar,
-                        colorIndex = profile.colorIndex,
-                        name = profile.name,
-                        size = 104,
-                        borderWhite = true,
-                        onClick = { settingsOpen = true },
-                    )
+                    Box(contentAlignment = Alignment.BottomEnd) {
+                        AvatarTile(
+                            avatar = profile.avatar,
+                            colorIndex = profile.colorIndex,
+                            name = profile.name,
+                            size = 104,
+                            borderWhite = true,
+                            onClick = { editingProfile = profile },
+                        )
+                        Box(
+                            Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(palette.accent)
+                                .border(2.dp, palette.bg, CircleShape)
+                                .clickable { editingProfile = profile },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Filled.Edit, "Editar avatar", tint = Color.White, modifier = Modifier.size(15.dp))
+                        }
+                    }
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(
                     profile?.name ?: "Visitante",
                     color = palette.textHigh,
-                    fontSize = 27.sp,
+                    fontSize = 26.sp,
                     fontWeight = FontWeight.ExtraBold,
                 )
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(palette.card)
-                        .border(0.8.dp, palette.divider, CircleShape)
-                        .clickable { settingsOpen = true }
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Filled.Settings, null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                    Text("Configurações", color = palette.textHigh, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(palette.accent)
+                            .clickable { if (profile != null) editingProfile = profile }
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Filled.Edit, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Text("Editar perfil", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(palette.card)
+                            .border(0.8.dp, palette.divider, CircleShape)
+                            .clickable { settingsOpen = true }
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Filled.Settings, null, tint = palette.textHigh, modifier = Modifier.size(17.dp))
+                        Text("Configurações", color = palette.textHigh, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }
 
-        // Quick 3-theme switcher right on the profile for instant preview!
+        // Quick Profiles row (switch, edit/delete, or add a profile with avatar face!)
+        item {
+            Column(Modifier.padding(top = 6.dp, bottom = 14.dp)) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Perfis", color = palette.textHigh, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Gerenciar",
+                        color = palette.accent,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable(onClick = onSwitch),
+                    )
+                }
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(horizontal = 20.dp),
+                ) {
+                    items(profiles, key = { it.id }) { p ->
+                        val isCurrent = p.id == profile?.id
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.width(68.dp),
+                        ) {
+                            AvatarTile(
+                                avatar = p.avatar,
+                                colorIndex = p.colorIndex,
+                                name = p.name,
+                                size = 62,
+                                borderWhite = isCurrent,
+                                onClick = {
+                                    if (isCurrent) editingProfile = p else onSelectProfile(p)
+                                },
+                            )
+                            Text(
+                                p.name,
+                                color = if (isCurrent) palette.accent else palette.textMid,
+                                fontSize = 12.sp,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 5.dp),
+                            )
+                        }
+                    }
+                    if (profiles.size < 5) {
+                        item {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.width(68.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(62.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(palette.card)
+                                        .border(0.9.dp, palette.divider, RoundedCornerShape(14.dp))
+                                        .clickable { creatingNew = true },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Filled.Add, "Novo", tint = palette.textHigh, modifier = Modifier.size(26.dp))
+                                }
+                                Text(
+                                    "Novo",
+                                    color = palette.textMid,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(top = 5.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Theme preview swatches right on the Profile screen
         item {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
-                Text("Aparência", color = palette.textMid, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 10.dp))
+                Text("Aparência", color = palette.textHigh, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 10.dp))
                 ThemePickerRow(selected = themeMode, onSelect = onChangeTheme)
             }
         }
 
-        item { Spacer(Modifier.height(22.dp)) }
+        item { Spacer(Modifier.height(18.dp)) }
 
         item {
             Text(
                 "Assistidos recentemente",
                 color = palette.textHigh,
-                fontSize = 19.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
@@ -144,8 +262,8 @@ fun ProfileScreen(
                 Text(
                     "Nenhum título recente ainda.",
                     color = palette.textMid,
-                    fontSize = 14.5.sp,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                 )
             }
         } else {
@@ -159,9 +277,9 @@ fun ProfileScreen(
             }
         }
 
-        item { Spacer(Modifier.height(26.dp)) }
+        item { Spacer(Modifier.height(24.dp)) }
 
-        // Clean single-group Apple Settings list
+        // Single clean grouped action card
         item {
             Column(
                 modifier = Modifier
@@ -180,7 +298,7 @@ fun ProfileScreen(
                 Box(Modifier.fillMaxWidth().padding(start = 56.dp).height(0.7.dp).background(palette.divider))
                 ProfileRow(
                     icon = Icons.Filled.Group,
-                    label = "Trocar Perfil (${profiles.size})",
+                    label = "Trocar ou excluir perfis (${profiles.size})",
                     tint = palette.accent,
                     onClick = onSwitch,
                 )
@@ -196,7 +314,33 @@ fun ProfileScreen(
         }
     }
 
-    // Full Settings Sheet (Themes + Liquid Glass + Painel Admin)
+    editingProfile?.let { target ->
+        ProfileEditorSheet(
+            profile = target,
+            canDelete = profiles.size > 1,
+            onSave = onUpdateProfile,
+            onDelete = onDeleteProfile,
+            onDismiss = { editingProfile = null },
+        )
+    }
+
+    if (creatingNew) {
+        val nextId = (profiles.maxOfOrNull { it.id } ?: 0L) + 1L
+        val draft = Profile(
+            id = nextId,
+            name = "Perfil $nextId",
+            avatar = AvatarCatalog.avatars.firstOrNull()?.assetUri ?: "🍿",
+            colorIndex = (nextId % 4).toInt(),
+        )
+        ProfileEditorSheet(
+            profile = draft,
+            canDelete = false,
+            onSave = { created -> onCreateProfile(created.name, created.avatar) },
+            onDelete = {},
+            onDismiss = { creatingNew = false },
+        )
+    }
+
     if (settingsOpen) {
         ModalBottomSheet(
             onDismissRequest = { settingsOpen = false },
@@ -212,7 +356,6 @@ fun ProfileScreen(
             ) {
                 Text("Configurações", color = palette.textHigh, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
 
-                // Theme section
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Filled.Palette, null, tint = palette.accent, modifier = Modifier.size(18.dp))
@@ -221,7 +364,6 @@ fun ProfileScreen(
                     ThemePickerRow(selected = themeMode, onSelect = onChangeTheme)
                 }
 
-                // Liquid Glass live slider
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -256,7 +398,6 @@ fun ProfileScreen(
                     )
                 }
 
-                // Admin Panel entry point inside Settings (as requested!)
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -296,47 +437,73 @@ private fun ThemePickerRow(
     ) {
         ThemeMode.entries.forEach { mode ->
             val isSelected = mode == selected
-            val swatch = when (mode) {
+            val swatchBg = when (mode) {
                 ThemeMode.BLACK -> Color(0xFF000000)
-                ThemeMode.LIGHT -> Color(0xFFF5F5F7)
-                ThemeMode.MIDNIGHT -> Color(0xFF061126)
+                ThemeMode.LIGHT -> Color(0xFFF4F5F8)
+                ThemeMode.MIDNIGHT -> Color(0xFF040914)
+            }
+            val swatchCard = when (mode) {
+                ThemeMode.BLACK -> Color(0xFF1D1D24)
+                ThemeMode.LIGHT -> Color(0xFFFFFFFF)
+                ThemeMode.MIDNIGHT -> Color(0xFF10213D)
             }
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .background(palette.card)
                     .border(
-                        width = if (isSelected) 1.8.dp else 0.7.dp,
+                        width = if (isSelected) 2.dp else 0.75.dp,
                         color = if (isSelected) palette.accent else palette.divider,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                     )
                     .clickable { onSelect(mode) }
-                    .padding(12.dp),
+                    .padding(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // Mini UI preview card
                 Box(
                     Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(swatch)
-                        .border(1.dp, if (mode == ThemeMode.LIGHT) Color.Black.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.25f), CircleShape),
-                    contentAlignment = Alignment.Center,
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(swatchBg)
+                        .border(0.6.dp, if (mode == ThemeMode.LIGHT) Color.Black.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.18f), RoundedCornerShape(10.dp))
+                        .padding(6.dp),
                 ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(0.62f)
+                            .height(6.dp)
+                            .clip(CircleShape)
+                            .background(swatchCard)
+                    )
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth(0.75f)
+                            .height(10.dp)
+                            .clip(CircleShape)
+                            .background(if (mode == ThemeMode.LIGHT) Color.Black.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.24f))
+                    )
                     if (isSelected) {
-                        Icon(
-                            Icons.Filled.Check,
-                            null,
-                            tint = if (mode == ThemeMode.LIGHT) Color.Black else Color.White,
-                            modifier = Modifier.size(18.dp),
-                        )
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(palette.accent),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(11.dp))
+                        }
                     }
                 }
                 Text(
                     mode.label,
                     color = if (isSelected) palette.accent else palette.textHigh,
-                    fontSize = 12.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                     maxLines = 1,
                 )

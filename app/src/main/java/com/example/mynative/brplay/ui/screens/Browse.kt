@@ -13,6 +13,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -56,11 +58,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -68,8 +73,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.mynative.brplay.data.Movie
+import com.example.mynative.brplay.data.isVisibleOnPage
 import com.example.mynative.brplay.ui.components.Badge
+import com.example.mynative.brplay.ui.components.FrostedBackdropVeil
 import com.example.mynative.brplay.ui.components.GlassSurface
+import com.example.mynative.brplay.ui.components.LiquidBackdropState
 import com.example.mynative.brplay.ui.components.MovieCard
 import com.example.mynative.brplay.ui.components.SectionHeader
 import com.example.mynative.brplay.ui.theme.LocalBrPlayPalette
@@ -120,17 +128,21 @@ fun NewsScreen(
         prevOff = off
     }
 
-    val filtered = remember(movies, activeFilter) {
+    // Strict Novidades visibility: Home items do NOT leak unless explicitly tagged Novidades!
+    val newsPool = remember(movies) {
+        movies.filter { it.isVisibleOnPage("Novidades") }
+    }
+
+    val filtered = remember(newsPool, activeFilter) {
         when (activeFilter) {
-            "Em breve" -> movies.filter { it.isNew || it.hasNewEpisodes || it.pageName.equals("Novidades", true) }.ifEmpty { movies }
-            "Top 10 Séries" -> movies.filter { it.episodes.isNotEmpty() || it.mediaType == "tv" || it.section.contains("Série", true) }.ifEmpty { movies }.take(10)
-            "Top 10 Filmes" -> movies.filter { it.episodes.isEmpty() && it.mediaType != "tv" }.ifEmpty { movies }.take(10)
-            else -> movies
+            "Em breve" -> newsPool.filter { it.isNew || it.hasNewEpisodes || it.section.equals("Em breve", true) }.ifEmpty { newsPool }
+            "Top 10 Séries" -> newsPool.filter { it.episodes.isNotEmpty() || it.mediaType == "tv" || it.section.contains("Série", true) }.take(10)
+            "Top 10 Filmes" -> newsPool.filter { it.episodes.isEmpty() && it.mediaType != "tv" }.take(10)
+            else -> newsPool
         }
     }
 
     Box(Modifier.fillMaxSize().background(palette.bg)) {
-        // Single-pass scrolling content (MainActivity records ONCE per frame — super fluid!)
         AnimatedContent(
             targetState = activeFilter,
             transitionSpec = {
@@ -149,16 +161,16 @@ fun NewsScreen(
                     .background(palette.bg),
             ) {
                 item {
-                    Box(Modifier.fillMaxWidth().statusBarsPadding().height(110.dp))
+                    Box(Modifier.fillMaxWidth().statusBarsPadding().height(114.dp))
                 }
 
                 if (filtered.isEmpty()) {
                     item {
                         Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                             Text(
-                                "Nenhum título ainda. Adicione filmes e séries pelo Painel Admin.",
+                                "Nenhum título em Novidades ainda. Marque \"Novidades\" no Painel Admin ao adicionar ou editar um conteúdo.",
                                 color = palette.textMid,
-                                fontSize = 15.sp,
+                                fontSize = 14.5.sp,
                             )
                         }
                     }
@@ -181,8 +193,9 @@ fun NewsScreen(
                                 .clickable { onOpen(movie) },
                         ) {
                             Box(Modifier.fillMaxWidth().height(236.dp).background(palette.inputBg)) {
-                                if (movie.imageUrl.isNotBlank()) {
-                                    AsyncImage(movie.imageUrl, movie.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                val cover = movie.backdropUrl.ifBlank { movie.imageUrl }
+                                if (cover.isNotBlank()) {
+                                    AsyncImage(cover, movie.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                 }
                                 Box(
                                     Modifier.fillMaxSize().background(
@@ -282,46 +295,44 @@ fun NewsScreen(
             }
         }
 
-        // Instant scroll-hide header (disappears smoothly on ANY tiny downward scroll!)
+        // Themed top header bar with soft shadow + smooth bottom gradient fade
         AnimatedVisibility(
             visible = headerVisible,
-            enter = fadeIn(tween(180)) + slideInVertically(initialOffsetY = { -it / 2 }, animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f)),
-            exit = fadeOut(tween(130)) + slideOutVertically(targetOffsetY = { -it / 2 }, animationSpec = tween(150)),
+            enter = fadeIn(tween(180)) + slideInVertically(
+                initialOffsetY = { -it / 2 },
+                animationSpec = spring(dampingRatio = 0.86f, stiffness = 420f),
+            ),
+            exit = fadeOut(tween(130)) + slideOutVertically(targetOffsetY = { -it }, animationSpec = tween(150)),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to palette.bg.copy(alpha = 0.90f),
-                            0.78f to palette.bg.copy(alpha = 0.56f),
-                            1.0f to Color.Transparent,
-                        )
-                    )
-                    .statusBarsPadding()
-                    .padding(top = 8.dp, bottom = 14.dp),
-            ) {
-                Text(
-                    "Novidades",
-                    color = palette.textHigh,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
-                Spacer(Modifier.height(10.dp))
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
+            Column(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(palette.bg.copy(alpha = 0.94f))
+                        .statusBarsPadding()
+                        .padding(top = 8.dp, bottom = 10.dp),
                 ) {
-                    items(NEWS_FILTERS) { label ->
-                        val active = activeFilter == label
-                        if (active) {
+                    Text(
+                        "Novidades",
+                        color = palette.textHigh,
+                        fontSize = 27.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                    ) {
+                        items(NEWS_FILTERS) { label ->
+                            val active = activeFilter == label
                             Box(
                                 Modifier
-                                    .height(38.dp)
+                                    .height(36.dp)
                                     .clip(CircleShape)
-                                    .background(if (palette.isLight) palette.textHigh else Color.White)
+                                    .background(if (active) palette.textHigh else palette.card)
+                                    .border(0.8.dp, if (active) palette.textHigh else palette.divider, CircleShape)
                                     .clickable { activeFilter = label }
                                     .padding(horizontal = 16.dp),
                                 contentAlignment = Alignment.Center,
@@ -332,132 +343,193 @@ fun NewsScreen(
                                     }
                                     Text(
                                         label,
-                                        color = if (palette.isLight) Color.White else Color.Black,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        color = if (active) palette.bg else palette.textHigh,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
                                         maxLines = 1,
                                     )
-                                }
-                            }
-                        } else {
-                            GlassSurface(
-                                modifier = Modifier.height(38.dp).clickable { activeFilter = label },
-                                shape = CircleShape,
-                                cornerRadius = 19.dp,
-                                glassOpacity = glassOpacity,
-                                backdrop = null,
-                            ) {
-                                Box(Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-                                    Text(label, color = palette.textHigh, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                                 }
                             }
                         }
                     }
                 }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(18.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to palette.bg.copy(alpha = 0.88f),
+                                0.55f to palette.bg.copy(alpha = 0.30f),
+                                1.0f to Color.Transparent,
+                            )
+                        )
+                )
             }
         }
     }
 }
 
+/**
+ * Inline Search Overlay floating over the CURRENT screen with a softly blurred backdrop!
+ * Automatically focuses the search field and pops open the soft keyboard — NO page switch!
+ */
 @Composable
-fun SearchScreen(
+fun SearchOverlay(
+    visible: Boolean,
     query: String,
     glassOpacity: Int = 26,
+    backdrop: LiquidBackdropState?,
     localResults: List<Movie>,
     tmdbResults: List<Movie>,
     onQuery: (String) -> Unit,
     onOpen: (Movie) -> Unit,
+    onDismiss: () -> Unit,
 ) {
     val palette = LocalBrPlayPalette.current
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
 
-    LazyColumn(
-        contentPadding = PaddingValues(bottom = 128.dp),
-        modifier = Modifier.fillMaxSize().background(palette.bg).statusBarsPadding(),
-    ) {
-        item {
-            Text(
-                "Buscar",
-                color = palette.textHigh,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 6.dp),
-            )
+    LaunchedEffect(visible) {
+        if (visible) {
+            runCatching { focusRequester.requestFocus() }
+            keyboard?.show()
+        } else {
+            keyboard?.hide()
         }
-        item {
-            GlassSurface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                    .height(52.dp),
-                shape = CircleShape,
-                cornerRadius = 26.dp,
-                glassOpacity = glassOpacity,
-                backdrop = null,
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(200)),
+        exit = fadeOut(tween(160)),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {
+                        keyboard?.hide()
+                        onDismiss()
+                    },
+                ),
+        ) {
+            // Soft blurred current screen underneath!
+            FrostedBackdropVeil(backdrop = backdrop)
+
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .imePadding()
+                    .padding(top = 12.dp),
             ) {
+                // Live Search Input Pill
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(Icons.Filled.Search, null, tint = palette.textMid, modifier = Modifier.size(21.dp))
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        if (query.isEmpty()) {
-                            Text("Séries, filmes ou gêneros...", color = palette.textMid, fontSize = 15.5.sp)
+                    GlassSurface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(50.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { /* absorb clicks */ },
+                        shape = CircleShape,
+                        cornerRadius = 25.dp,
+                        glassOpacity = (glassOpacity + 10).coerceAtMost(80),
+                        backdrop = backdrop,
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(Icons.Filled.Search, null, tint = palette.accent, modifier = Modifier.size(21.dp))
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                if (query.isEmpty()) {
+                                    Text("Buscar filmes, séries...", color = palette.textMid, fontSize = 15.5.sp)
+                                }
+                                BasicTextField(
+                                    value = query,
+                                    onValueChange = onQuery,
+                                    singleLine = true,
+                                    textStyle = TextStyle(color = palette.textHigh, fontSize = 15.5.sp, fontWeight = FontWeight.Medium),
+                                    cursorBrush = SolidColor(palette.accent),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(focusRequester),
+                                )
+                            }
+                            if (query.isNotEmpty()) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    "Limpar",
+                                    tint = palette.textMid,
+                                    modifier = Modifier.size(19.dp).clickable { onQuery("") },
+                                )
+                            }
                         }
-                        BasicTextField(
-                            value = query,
-                            onValueChange = onQuery,
-                            singleLine = true,
-                            textStyle = TextStyle(color = palette.textHigh, fontSize = 15.5.sp),
-                            cursorBrush = SolidColor(palette.accent),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
                     }
-                    if (query.isNotEmpty()) {
-                        Icon(
-                            Icons.Filled.Close,
-                            "Limpar",
-                            tint = palette.textMid,
-                            modifier = Modifier.size(19.dp).clickable { onQuery("") },
-                        )
+
+                    Text(
+                        "Fechar",
+                        color = palette.accent,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                keyboard?.hide()
+                                onDismiss()
+                            }
+                            .padding(horizontal = 6.dp, vertical = 10.dp),
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // Live Results floating over the frosted background
+                LazyColumn(
+                    contentPadding = PaddingValues(bottom = 110.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
+                    if (localResults.isNotEmpty()) {
+                        item { SectionHeader("No catálogo") }
+                        item {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+                                items(localResults) { MovieCard(it, onClick = { keyboard?.hide(); onOpen(it) }) }
+                            }
+                        }
+                    }
+                    if (tmdbResults.isNotEmpty()) {
+                        item { Spacer(Modifier.height(12.dp)); SectionHeader("Resultados TMDB") }
+                        item {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
+                                items(tmdbResults) { MovieCard(it, onClick = { keyboard?.hide(); onOpen(it) }) }
+                            }
+                        }
+                    }
+                    if (query.isNotBlank() && localResults.isEmpty() && tmdbResults.isEmpty()) {
+                        item {
+                            Text(
+                                "Nenhum resultado encontrado para \"$query\".",
+                                color = palette.textMid,
+                                fontSize = 14.5.sp,
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
+                            )
+                        }
                     }
                 }
-            }
-        }
-        if (localResults.isNotEmpty()) {
-            item { SectionHeader("Meu catálogo") }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
-                    items(localResults) { MovieCard(it, onClick = { onOpen(it) }) }
-                }
-            }
-        }
-        if (tmdbResults.isNotEmpty()) {
-            item { Spacer(Modifier.height(14.dp)); SectionHeader("Resultados TMDB") }
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 16.dp)) {
-                    items(tmdbResults) { MovieCard(it, onClick = { onOpen(it) }) }
-                }
-            }
-        }
-        if (query.isNotBlank() && localResults.isEmpty() && tmdbResults.isEmpty()) {
-            item {
-                Text(
-                    "Nenhum resultado encontrado.",
-                    color = palette.textMid,
-                    fontSize = 15.sp,
-                    modifier = Modifier.padding(24.dp),
-                )
-            }
-        }
-        if (query.isBlank()) {
-            item {
-                Text(
-                    "Digite o nome de um filme ou série para pesquisar.",
-                    color = palette.textMid,
-                    fontSize = 15.sp,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 18.dp),
-                )
             }
         }
     }

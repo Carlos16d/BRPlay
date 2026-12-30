@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.example.mynative.brplay.ui.screens
 
 import androidx.compose.animation.AnimatedContent
@@ -45,6 +47,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
@@ -56,9 +59,11 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -87,6 +92,7 @@ import com.example.mynative.brplay.data.Movie
 import com.example.mynative.brplay.data.PageDef
 import com.example.mynative.brplay.data.Profile
 import com.example.mynative.brplay.data.Tmdb
+import com.example.mynative.brplay.data.TmdbMediaImages
 import com.example.mynative.brplay.data.TmdbPosterOption
 import com.example.mynative.brplay.data.defaultPages
 import com.example.mynative.brplay.ui.components.GlassSurface
@@ -100,8 +106,14 @@ private enum class AdminPage(val title: String) {
     Pages("Páginas e Carrosséis"),
     AddWizard("Adicionar Filmes/Séries"),
     EditContent("Editar Conteúdos"),
-    Avatars("Avatares"),
+    Avatars("Perfis e Avatares"),
     MovieForm("Editor de Título"),
+}
+
+private enum class MediaTab(val label: String) {
+    Poster("Capa"),
+    Logo("Logo"),
+    Backdrop("Fundo"),
 }
 
 @Composable
@@ -114,6 +126,8 @@ fun AdminScreen(
     onSaveBanner: (Banner) -> Unit = {},
     onSavePages: (List<PageDef>) -> Unit = {},
     onSaveProfiles: (List<Profile>) -> Unit = {},
+    onUpdateProfile: (Profile) -> Unit = {},
+    onDeleteProfile: (Long) -> Unit = {},
     onSave: (Movie, String, String) -> Unit,
     onDelete: (String) -> Unit,
     onBack: () -> Unit,
@@ -124,7 +138,6 @@ fun AdminScreen(
 
     val safePages = pages.ifEmpty { defaultPages() }
 
-    // Draft movie form state shared between AddWizard & EditContent
     var editingMovie by remember { mutableStateOf<Movie?>(null) }
     var editingSeasons by remember { mutableStateOf<List<Int>>(emptyList()) }
     var returnFromForm by remember { mutableStateOf(AdminPage.AddWizard) }
@@ -142,7 +155,7 @@ fun AdminScreen(
             .fillMaxSize()
             .background(palette.bg),
     ) {
-        // Clean pinned top bar
+        // Native pinned top header
         Row(
             Modifier
                 .fillMaxWidth()
@@ -168,7 +181,7 @@ fun AdminScreen(
                     },
                 shape = CircleShape,
                 cornerRadius = 20.dp,
-                glassOpacity = 30,
+                glassOpacity = 28,
                 backdrop = null,
             ) {
                 Icon(
@@ -188,7 +201,6 @@ fun AdminScreen(
             )
         }
 
-        // Subtle inline feedback toast
         AnimatedVisibility(visible = toastMessage != null) {
             toastMessage?.let { msg ->
                 Row(
@@ -217,10 +229,10 @@ fun AdminScreen(
             targetState = currentPage,
             transitionSpec = {
                 val forward = targetState.ordinal >= initialState.ordinal
-                (fadeIn(tween(220)) + slideInHorizontally(
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 360f),
+                (fadeIn(tween(210)) + slideInHorizontally(
+                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 360f),
                     initialOffsetX = { if (forward) it / 8 else -it / 8 },
-                )) togetherWith (fadeOut(tween(140)) + slideOutHorizontally(
+                )) togetherWith (fadeOut(tween(130)) + slideOutHorizontally(
                     targetOffsetX = { if (forward) -it / 10 else it / 10 },
                 ))
             },
@@ -253,9 +265,7 @@ fun AdminScreen(
                 AdminPage.Pages -> AdminPagesEditor(
                     pages = safePages,
                     existing = existing,
-                    onSavePages = { updated ->
-                        onSavePages(updated)
-                    },
+                    onSavePages = onSavePages,
                     onNotify = { showToast(it) },
                 )
 
@@ -307,6 +317,14 @@ fun AdminScreen(
                         onSaveProfiles(profiles + created)
                         showToast("Perfil \"${created.name}\" criado!")
                     },
+                    onUpdateProfile = { updated ->
+                        onUpdateProfile(updated)
+                        showToast("Perfil \"${updated.name}\" atualizado!")
+                    },
+                    onDeleteProfile = { id ->
+                        onDeleteProfile(id)
+                        showToast("Perfil excluído.")
+                    },
                 )
 
                 AdminPage.MovieForm -> AdminMovieFormView(
@@ -329,6 +347,32 @@ fun AdminScreen(
 }
 
 @Composable
+private fun AdminSectionCard(
+    title: String,
+    subtitle: String? = null,
+    content: @Composable () -> Unit,
+) {
+    val palette = LocalBrPlayPalette.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(palette.card)
+            .border(0.75.dp, palette.divider, RoundedCornerShape(20.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column {
+            Text(title, color = palette.textHigh, fontSize = 15.5.sp, fontWeight = FontWeight.ExtraBold)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, color = palette.textMid, fontSize = 12.5.sp)
+            }
+        }
+        content()
+    }
+}
+
+@Composable
 private fun AdminMenuView(
     movieCount: Int,
     profileCount: Int,
@@ -347,59 +391,72 @@ private fun AdminMenuView(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Column(Modifier.padding(bottom = 10.dp)) {
+            Column(Modifier.padding(bottom = 8.dp)) {
                 Text(
-                    "Painel Admin",
+                    "Central do Catálogo",
                     color = palette.textHigh,
-                    fontSize = 31.sp,
+                    fontSize = 28.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = (-0.6).sp,
                 )
                 Text(
-                    "Gerencie páginas, carrosséis e catálogo com TMDB",
+                    "Controle banner, páginas, capas, logos e temporadas",
                     color = palette.textMid,
-                    fontSize = 15.sp,
+                    fontSize = 14.sp,
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
         }
 
+        // Quick Stats Strip
         item {
-            AdminMenuCard(
-                title = "Banner",
-                desc = "Editar banner principal da Home",
-                icon = Icons.Filled.Movie,
-                onClick = onOpenBanner,
-            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatChip("$movieCount", "Títulos", Modifier.weight(1f))
+                StatChip("$pageCount", "Páginas", Modifier.weight(1f))
+                StatChip("$carouselCount", "Carrosséis", Modifier.weight(1f))
+                StatChip("$profileCount", "Perfis", Modifier.weight(1f))
+            }
         }
-        item {
-            AdminMenuCard(
-                title = "Criar Página / Carrossel",
-                desc = "$pageCount páginas · $carouselCount carrosséis ativos",
-                icon = Icons.Filled.Folder,
-                onClick = onOpenPages,
-            )
-        }
+
+        item { Spacer(Modifier.height(2.dp)) }
+
         item {
             AdminMenuCard(
                 title = "Adicionar Filmes / Séries",
-                desc = "Assistente guiado: Destino → TMDB → Capa → Episódios",
+                desc = "Assistente guiado com TMDB, capa, logo e temporadas",
                 icon = Icons.Filled.VideoLibrary,
+                accentBg = true,
                 onClick = onOpenAddWizard,
             )
         }
         item {
             AdminMenuCard(
                 title = "Editar Conteúdos",
-                desc = "$movieCount títulos salvos · Editar ou remover",
+                desc = "Trocar capa, logo, visibilidade, páginas e episódios",
                 icon = Icons.Filled.Edit,
                 onClick = onOpenEditContent,
             )
         }
         item {
             AdminMenuCard(
-                title = "Avatares",
-                desc = "$profileCount perfis · Adicionar e personalizar avatares",
+                title = "Banner Principal",
+                desc = "Capa, logo e vídeo destaque da Home",
+                icon = Icons.Filled.Movie,
+                onClick = onOpenBanner,
+            )
+        }
+        item {
+            AdminMenuCard(
+                title = "Páginas e Carrosséis",
+                desc = "Criar seções separadas para Home, Séries, Filmes...",
+                icon = Icons.Filled.Folder,
+                onClick = onOpenPages,
+            )
+        }
+        item {
+            AdminMenuCard(
+                title = "Perfis e Avatares",
+                desc = "Editar rostos, renomear, criar ou excluir perfis",
                 icon = Icons.Filled.Person,
                 onClick = onOpenAvatars,
             )
@@ -409,10 +466,27 @@ private fun AdminMenuView(
 }
 
 @Composable
+private fun StatChip(value: String, label: String, modifier: Modifier = Modifier) {
+    val palette = LocalBrPlayPalette.current
+    Column(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(palette.card)
+            .border(0.7.dp, palette.divider, RoundedCornerShape(16.dp))
+            .padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(value, color = palette.accent, fontSize = 19.sp, fontWeight = FontWeight.Black)
+        Text(label, color = palette.textMid, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
 private fun AdminMenuCard(
     title: String,
     desc: String,
     icon: ImageVector,
+    accentBg: Boolean = false,
     onClick: () -> Unit,
 ) {
     val palette = LocalBrPlayPalette.current
@@ -420,8 +494,8 @@ private fun AdminMenuCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(palette.card)
-            .border(0.75.dp, palette.divider, RoundedCornerShape(20.dp))
+            .background(if (accentBg) palette.accent.copy(alpha = 0.14f) else palette.card)
+            .border(0.8.dp, if (accentBg) palette.accent.copy(alpha = 0.40f) else palette.divider, RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -429,31 +503,16 @@ private fun AdminMenuCard(
     ) {
         Box(
             Modifier
-                .size(50.dp)
-                .clip(RoundedCornerShape(15.dp))
-                .background(palette.accent.copy(alpha = 0.14f))
-                .border(0.8.dp, palette.accent.copy(alpha = 0.28f), RoundedCornerShape(15.dp)),
+                .size(48.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (accentBg) palette.accent else palette.accent.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, tint = palette.accent, modifier = Modifier.size(23.dp))
+            Icon(icon, null, tint = if (accentBg) Color.White else palette.accent, modifier = Modifier.size(23.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                color = palette.textHigh,
-                fontSize = 16.5.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                desc,
-                color = palette.textMid,
-                fontSize = 13.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp),
-            )
+            Text(title, color = palette.textHigh, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(desc, color = palette.textMid, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
         Icon(Icons.Filled.ChevronRight, null, tint = palette.textLow, modifier = Modifier.size(22.dp))
     }
@@ -491,6 +550,157 @@ private fun AdminField(
 }
 
 @Composable
+private fun TmdbMediaPickerSheet(
+    repo: CatalogRepository,
+    mediaType: String,
+    tmdbId: Long,
+    initialTab: MediaTab,
+    title: String,
+    onPickPoster: (String) -> Unit,
+    onPickLogo: (String) -> Unit,
+    onPickBackdrop: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalBrPlayPalette.current
+    var tab by remember { mutableStateOf(initialTab) }
+    var langFilter by remember { mutableStateOf("all") }
+    var images by remember { mutableStateOf(TmdbMediaImages()) }
+    var loading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(mediaType, tmdbId) {
+        loading = true
+        images = repo.fetchTmdbMediaImages(mediaType, tmdbId)
+        loading = false
+    }
+
+    val currentItems: List<TmdbPosterOption> = when (tab) {
+        MediaTab.Poster -> images.posters
+        MediaTab.Logo -> images.logos
+        MediaTab.Backdrop -> images.backdrops
+    }
+    val availableLangs = remember(currentItems) {
+        listOf("all") + currentItems.map { it.lang }.distinct().sortedBy {
+            when (it) { "pt" -> 0; "none" -> 1; "en" -> 2; "es" -> 3; else -> 9 }
+        }
+    }
+    val filtered = remember(currentItems, langFilter) {
+        if (langFilter == "all") currentItems else currentItems.filter { it.lang == langFilter }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.surface,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Galeria TMDB · $title", color = palette.textHigh, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MediaTab.entries.forEach { t ->
+                    val active = tab == t
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(if (active) palette.accent else palette.card)
+                            .border(0.75.dp, if (active) palette.accent else palette.divider, CircleShape)
+                            .clickable {
+                                tab = t
+                                langFilter = "all"
+                            }
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Text(t.label, color = if (active) Color.White else palette.textHigh, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            if (availableLangs.size > 1) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(availableLangs) { code ->
+                        val active = langFilter == code
+                        Box(
+                            Modifier
+                                .clip(CircleShape)
+                                .background(if (active) palette.textHigh else palette.card)
+                                .border(0.7.dp, if (active) palette.textHigh else palette.divider, CircleShape)
+                                .clickable { langFilter = code }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                Tmdb.languageLabel(code),
+                                color = if (active) palette.bg else palette.textHigh,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (loading) {
+                Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = palette.accent)
+                }
+            } else if (filtered.isEmpty()) {
+                Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                    Text("Nenhuma imagem encontrada para este filtro.", color = palette.textMid, fontSize = 14.sp)
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(if (tab == MediaTab.Poster) 3 else 2),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth().height(420.dp),
+                ) {
+                    items(filtered, key = { "${tab.name}-${it.url}" }) { option ->
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(if (tab == MediaTab.Poster) 0.667f else 1.77f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (tab == MediaTab.Logo) Color(0xFF1A1A20) else palette.inputBg)
+                                .border(0.8.dp, palette.divider, RoundedCornerShape(12.dp))
+                                .clickable {
+                                    when (tab) {
+                                        MediaTab.Poster -> onPickPoster(option.url)
+                                        MediaTab.Logo -> onPickLogo(option.url)
+                                        MediaTab.Backdrop -> onPickBackdrop(option.url)
+                                    }
+                                    onDismiss()
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AsyncImage(
+                                model = option.url,
+                                contentDescription = tab.label,
+                                contentScale = if (tab == MediaTab.Logo) ContentScale.Fit else ContentScale.Crop,
+                                modifier = if (tab == MediaTab.Logo) Modifier.fillMaxSize().padding(10.dp) else Modifier.fillMaxSize(),
+                            )
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(6.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color.Black.copy(alpha = 0.72f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Text(Tmdb.languageLabel(option.lang), color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AdminBannerEditor(
     repo: CatalogRepository,
     initial: Banner,
@@ -507,6 +717,7 @@ private fun AdminBannerEditor(
     var search by remember { mutableStateOf("") }
     var matches by remember { mutableStateOf<List<Movie>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
+    var pickerTarget by remember { mutableStateOf<Pair<Movie, MediaTab>?>(null) }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -518,90 +729,91 @@ private fun AdminBannerEditor(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(190.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .border(0.8.dp, palette.divider, RoundedCornerShape(18.dp)),
+                        .height(210.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .border(0.8.dp, palette.divider, RoundedCornerShape(20.dp)),
                 ) {
                     AsyncImage(imageUrl, "Preview", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     Box(
                         Modifier.fillMaxSize().background(
-                            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f)))
+                            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))
                         )
                     )
-                    Text(
-                        title.ifBlank { "Prévia do Banner" },
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier.align(Alignment.BottomStart).padding(14.dp),
-                    )
+                    Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+                        if (logoUrl.isNotBlank()) {
+                            AsyncImage(logoUrl, "Logo", Modifier.height(42.dp).width(160.dp), contentScale = ContentScale.Fit)
+                        } else {
+                            Text(title.ifBlank { "Prévia do Banner" }, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                        if (subtitle.isNotBlank()) {
+                            Text(subtitle, color = Color.White.copy(alpha = 0.8f), fontSize = 12.5.sp)
+                        }
+                    }
                 }
             }
         }
-        item { AdminField(title, { title = it }, "Título") }
-        item { AdminField(subtitle, { subtitle = it }, "Subtítulo") }
-        item { AdminField(genre, { genre = it }, "Gêneros") }
-        item { AdminField(imageUrl, { imageUrl = it }, "URL da Capa") }
 
         item {
-            Text("Buscar capa no TMDB", color = palette.textMid, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                AdminField(search, { search = it }, "Nome do filme/série", modifier = Modifier.weight(1f))
-                Button(
-                    onClick = {
-                        if (search.trim().length >= 2) {
-                            scope.launch {
-                                searching = true
-                                matches = repo.searchTmdb(search.trim())
-                                searching = false
+            AdminSectionCard("Buscar no TMDB", "Preencha capa, logo e texto automaticamente") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AdminField(search, { search = it }, "Ex.: Jujutsu Kaisen, Naruto", modifier = Modifier.weight(1f))
+                    Button(
+                        onClick = {
+                            if (search.trim().length >= 2) {
+                                scope.launch {
+                                    searching = true
+                                    matches = repo.searchTmdb(search.trim())
+                                    searching = false
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                        modifier = Modifier.height(54.dp),
+                    ) {
+                        if (searching) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                        else Icon(Icons.Filled.Search, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                    }
+                }
+                if (matches.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(matches.take(12)) { m ->
+                            Column(
+                                Modifier
+                                    .width(90.dp)
+                                    .clickable {
+                                        imageUrl = m.backdropUrl.ifBlank { m.imageUrl }
+                                        title = m.title
+                                        subtitle = listOf(m.year, m.rating).filter { it.isNotBlank() }.joinToString(" • ")
+                                        genre = m.genre
+                                        if (m.tmdbId != null) pickerTarget = m to MediaTab.Logo
+                                    },
+                            ) {
+                                AsyncImage(
+                                    m.imageUrl,
+                                    m.title,
+                                    Modifier.fillMaxWidth().aspectRatio(0.667f).clip(RoundedCornerShape(10.dp)).background(palette.inputBg),
+                                    contentScale = ContentScale.Crop,
+                                )
+                                Text(m.title, color = palette.textHigh, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-                    modifier = Modifier.height(54.dp),
-                ) {
-                    if (searching) {
-                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                    } else {
-                        Icon(Icons.Filled.Search, null, tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                 }
             }
         }
-        if (matches.isNotEmpty()) {
-            item {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(matches.take(12)) { m ->
-                        Column(
-                            Modifier
-                                .width(92.dp)
-                                .clickable {
-                                    imageUrl = m.imageUrl
-                                    title = m.title
-                                    subtitle = listOf(m.year, m.rating).filter { it.isNotBlank() }.joinToString(" • ")
-                                    genre = m.genre
-                                },
-                        ) {
-                            AsyncImage(
-                                m.imageUrl,
-                                m.title,
-                                Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(0.667f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.inputBg),
-                                contentScale = ContentScale.Crop,
-                            )
-                            Text(m.title, color = palette.textHigh, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
+
+        item {
+            AdminSectionCard("Dados do Banner") {
+                AdminField(title, { title = it }, "Título")
+                AdminField(subtitle, { subtitle = it }, "Subtítulo")
+                AdminField(genre, { genre = it }, "Gêneros")
+                AdminField(imageUrl, { imageUrl = it }, "URL da Capa / Fundo")
+                AdminField(logoUrl, { logoUrl = it }, "URL do Logotipo (opcional)")
+                AdminField(trailerUrl, { trailerUrl = it }, "URL do Trailer ou Vídeo (.mp4 / magnet)")
             }
         }
-        item { AdminField(logoUrl, { logoUrl = it }, "URL do Logotipo (opcional)") }
-        item { AdminField(trailerUrl, { trailerUrl = it }, "URL do Trailer ou Vídeo (.mp4 / magnet)") }
+
         item {
             Button(
                 onClick = {
@@ -618,12 +830,27 @@ private fun AdminBannerEditor(
                 },
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = RedNetflix),
-                modifier = Modifier.fillMaxWidth().height(52.dp).padding(top = 4.dp),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
             ) {
                 Text("Salvar Banner", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
             }
         }
         item { Spacer(Modifier.height(26.dp)) }
+    }
+
+    pickerTarget?.let { (movie, tab) ->
+        val tid = movie.tmdbId ?: return@let
+        TmdbMediaPickerSheet(
+            repo = repo,
+            mediaType = movie.mediaType,
+            tmdbId = tid,
+            initialTab = tab,
+            title = movie.title,
+            onPickPoster = { imageUrl = it },
+            onPickLogo = { logoUrl = it },
+            onPickBackdrop = { imageUrl = it },
+            onDismiss = { pickerTarget = null },
+        )
     }
 }
 
@@ -647,8 +874,6 @@ private fun AdminPagesEditor(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("Selecione uma página para gerenciar seus carrosséis", color = palette.textMid, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(pages, key = { it.name }) { p ->
                     val active = p.name == selectedPage.name
@@ -660,34 +885,74 @@ private fun AdminPagesEditor(
                             .clickable { selectedPageName = p.name }
                             .padding(horizontal = 16.dp, vertical = 9.dp),
                     ) {
-                        Text(
-                            p.name,
-                            color = if (active) Color.White else palette.textHigh,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Text(p.name, color = if (active) Color.White else palette.textHigh, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
 
         item {
-            Row(
-                Modifier.fillMaxWidth().padding(top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            AdminSectionCard(
+                title = "Carrosséis em \"${selectedPage.name}\"",
+                subtitle = "Cada página exibe apenas conteúdos vinculados a ela",
             ) {
-                Text(
-                    "Carrosséis em \"${selectedPage.name}\"",
-                    color = palette.textHigh,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                )
+                selectedPage.carousels.forEach { car ->
+                    val count = existing.count {
+                        (it.pageName.equals(selectedPage.name, true) || it.visibleIn.any { v -> v.equals(selectedPage.name, true) }) &&
+                            it.section.equals(car, true)
+                    }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(palette.inputBg)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(car, color = palette.textHigh, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            Text("$count título(s)", color = palette.textMid, fontSize = 12.sp)
+                        }
+                        IconButton(onClick = {
+                            val updated = pages.map { p ->
+                                if (p.name == selectedPage.name) p.copy(carousels = p.carousels.filterNot { it == car }) else p
+                            }
+                            onSavePages(updated)
+                            onNotify("Carrossel \"$car\" removido.")
+                        }) {
+                            Icon(Icons.Filled.Delete, "Remover", tint = Color(0xFFFF453A), modifier = Modifier.size(19.dp))
+                        }
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AdminField(newCarouselName, { newCarouselName = it }, "Novo carrossel (ex.: Animes)", modifier = Modifier.weight(1f))
+                    Button(
+                        onClick = {
+                            val clean = newCarouselName.trim()
+                            if (clean.isNotBlank() && selectedPage.carousels.none { it.equals(clean, true) }) {
+                                val updated = pages.map { p ->
+                                    if (p.name == selectedPage.name) p.copy(carousels = p.carousels + clean) else p
+                                }
+                                onSavePages(updated)
+                                newCarouselName = ""
+                                onNotify("Carrossel \"$clean\" criado em ${selectedPage.name}!")
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF30D158)),
+                        modifier = Modifier.height(54.dp),
+                    ) {
+                        Icon(Icons.Filled.Add, null, tint = Color.Black, modifier = Modifier.size(20.dp))
+                    }
+                }
+
                 if (!selectedPage.isFixed) {
                     Text(
-                        "Remover página",
+                        "Remover página \"${selectedPage.name}\"",
                         color = Color(0xFFFF453A),
-                        fontSize = 12.5.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clickable {
                             val updated = pages.filterNot { it.name == selectedPage.name }
@@ -700,83 +965,27 @@ private fun AdminPagesEditor(
             }
         }
 
-        items(selectedPage.carousels) { car ->
-            val count = existing.count { it.pageName.equals(selectedPage.name, true) && it.section.equals(car, true) }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(palette.card)
-                    .border(0.7.dp, palette.divider, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(car, color = palette.textHigh, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Text("$count título(s) nesta seção", color = palette.textMid, fontSize = 12.5.sp)
-                }
-                IconButton(onClick = {
-                    val updated = pages.map { p ->
-                        if (p.name == selectedPage.name) p.copy(carousels = p.carousels.filterNot { it == car }) else p
-                    }
-                    onSavePages(updated)
-                    onNotify("Carrossel \"$car\" removido.")
-                }) {
-                    Icon(Icons.Filled.Delete, "Remover", tint = Color(0xFFFF453A), modifier = Modifier.size(20.dp))
-                }
-            }
-        }
-
         item {
-            Spacer(Modifier.height(4.dp))
-            Text("Novo carrossel em \"${selectedPage.name}\"", color = palette.textMid, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                AdminField(newCarouselName, { newCarouselName = it }, "Ex.: Animes, Terror, Ação", modifier = Modifier.weight(1f))
-                Button(
-                    onClick = {
-                        val clean = newCarouselName.trim()
-                        if (clean.isNotBlank() && selectedPage.carousels.none { it.equals(clean, true) }) {
-                            val updated = pages.map { p ->
-                                if (p.name == selectedPage.name) p.copy(carousels = p.carousels + clean) else p
+            AdminSectionCard("Criar nova página", "Ex.: Animes, Infantil, Doramas") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AdminField(newPageName, { newPageName = it }, "Nome da nova página", modifier = Modifier.weight(1f))
+                    Button(
+                        onClick = {
+                            val clean = newPageName.trim()
+                            if (clean.isNotBlank() && pages.none { it.name.equals(clean, true) }) {
+                                val updated = pages + PageDef(clean, listOf("Destaques"), isFixed = false)
+                                onSavePages(updated)
+                                selectedPageName = clean
+                                newPageName = ""
+                                onNotify("Página \"$clean\" criada!")
                             }
-                            onSavePages(updated)
-                            newCarouselName = ""
-                            onNotify("Carrossel \"$clean\" criado em ${selectedPage.name}!")
-                        }
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF30D158)),
-                    modifier = Modifier.height(54.dp),
-                ) {
-                    Icon(Icons.Filled.Add, null, tint = Color.Black, modifier = Modifier.size(20.dp))
-                }
-            }
-        }
-
-        item {
-            Spacer(Modifier.height(14.dp))
-            Text("Criar nova página personalizada", color = palette.textMid, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                AdminField(newPageName, { newPageName = it }, "Ex.: Animes, Infantil, Doramas", modifier = Modifier.weight(1f))
-                Button(
-                    onClick = {
-                        val clean = newPageName.trim()
-                        if (clean.isNotBlank() && pages.none { it.name.equals(clean, true) }) {
-                            val updated = pages + PageDef(clean, listOf("Destaques"), isFixed = false)
-                            onSavePages(updated)
-                            selectedPageName = clean
-                            newPageName = ""
-                            onNotify("Página \"$clean\" criada!")
-                        }
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-                    modifier = Modifier.height(54.dp),
-                ) {
-                    Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                        modifier = Modifier.height(54.dp),
+                    ) {
+                        Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
         }
@@ -784,12 +993,6 @@ private fun AdminPagesEditor(
     }
 }
 
-/**
- * Guided 3-step TMDB auto-fill wizard:
- * 1) Choose Destination (Page + Carousel, with inline "+ Criar carrossel")
- * 2) Live TMDB Search (e.g., "Ben 10") with thumbnails + Manual option
- * 3) Poster Picker with language filter chips -> calls TMDB details -> opens pre-filled Form!
- */
 @Composable
 private fun AdminAddWizardView(
     repo: CatalogRepository,
@@ -802,7 +1005,7 @@ private fun AdminAddWizardView(
     val palette = LocalBrPlayPalette.current
     val scope = rememberCoroutineScope()
 
-    var step by remember { mutableIntStateOf(1) } // 1=Destino, 2=Buscar, 3=Capa
+    var step by remember { mutableIntStateOf(1) }
     var chosenPageName by remember { mutableStateOf(pages.firstOrNull()?.name ?: "Home") }
     val activePage = pages.firstOrNull { it.name == chosenPageName } ?: pages.first()
     var chosenSection by remember { mutableStateOf(activePage.carousels.firstOrNull() ?: "Em Alta") }
@@ -813,12 +1016,11 @@ private fun AdminAddWizardView(
     var searching by remember { mutableStateOf(false) }
 
     var pickedResult by remember { mutableStateOf<Movie?>(null) }
-    var posters by remember { mutableStateOf<List<TmdbPosterOption>>(emptyList()) }
+    var mediaImages by remember { mutableStateOf(TmdbMediaImages()) }
     var posterLangFilter by remember { mutableStateOf("all") }
     var loadingPosters by remember { mutableStateOf(false) }
     var loadingDetails by remember { mutableStateOf(false) }
 
-    // Keep chosenSection valid when switching pages
     LaunchedEffect(chosenPageName, pages) {
         val page = pages.firstOrNull { it.name == chosenPageName } ?: pages.first()
         if (page.carousels.isNotEmpty() && page.carousels.none { it == chosenSection }) {
@@ -827,11 +1029,8 @@ private fun AdminAddWizardView(
     }
 
     Column(Modifier.fillMaxSize()) {
-        // Sleek step progress bar
         Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             listOf("1. Destino", "2. Buscar", "3. Capa").forEachIndexed { idx, label ->
@@ -845,12 +1044,12 @@ private fun AdminAddWizardView(
                         .background(
                             when {
                                 active -> palette.accent
-                                done -> Color(0xFF30D158).copy(alpha = 0.22f)
+                                done -> Color(0xFF30D158).copy(alpha = 0.20f)
                                 else -> palette.card
                             }
                         )
                         .border(0.7.dp, if (active) palette.accent else palette.divider, CircleShape)
-                        .clickable { if (s <= step || (s == 2)) step = s }
+                        .clickable { if (s <= step || s == 2) step = s }
                         .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -882,78 +1081,68 @@ private fun AdminAddWizardView(
                 1 -> LazyColumn(
                     Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     item {
-                        Text("Onde você quer adicionar?", color = palette.textHigh, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
-                        Text("Escolha a página e o carrossel de destino.", color = palette.textMid, fontSize = 13.5.sp)
-                    }
-                    item {
-                        Text("Página", color = palette.textMid, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(6.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(pages, key = { it.name }) { p ->
-                                val active = p.name == chosenPageName
-                                Box(
-                                    Modifier
-                                        .clip(CircleShape)
-                                        .background(if (active) palette.accent else palette.card)
-                                        .border(0.8.dp, if (active) palette.accent else palette.divider, CircleShape)
-                                        .clickable { chosenPageName = p.name }
-                                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                                ) {
-                                    Text(p.name, color = if (active) Color.White else palette.textHigh, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                }
-                            }
-                        }
-                    }
-                    item {
-                        Text("Carrossel em \"${activePage.name}\"", color = palette.textMid, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(6.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(activePage.carousels.ifEmpty { listOf("Em Alta") }) { car ->
-                                val active = car == chosenSection
-                                Box(
-                                    Modifier
-                                        .clip(CircleShape)
-                                        .background(if (active) palette.accent else palette.card)
-                                        .border(0.8.dp, if (active) palette.accent else palette.divider, CircleShape)
-                                        .clickable { chosenSection = car }
-                                        .padding(horizontal = 16.dp, vertical = 9.dp),
-                                ) {
-                                    Text(car, color = if (active) Color.White else palette.textHigh, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                }
-                            }
-                        }
-                    }
-                    item {
-                        Text("Ou crie um carrossel novo aqui mesmo (ex.: Animes)", color = palette.textMid, fontSize = 12.5.sp)
-                        Spacer(Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AdminField(quickCarousel, { quickCarousel = it }, "Nome do novo carrossel", modifier = Modifier.weight(1f))
-                            Button(
-                                onClick = {
-                                    val clean = quickCarousel.trim()
-                                    if (clean.isNotBlank() && activePage.carousels.none { it.equals(clean, true) }) {
-                                        val updated = pages.map { p ->
-                                            if (p.name == activePage.name) p.copy(carousels = p.carousels + clean) else p
-                                        }
-                                        onSavePages(updated)
-                                        chosenSection = clean
-                                        quickCarousel = ""
-                                        onNotify("Carrossel \"$clean\" criado em ${activePage.name}!")
+                        AdminSectionCard("Onde esse título vai aparecer?", "No próximo passo você pode marcar páginas extras também.") {
+                            Text("Página principal", color = palette.textMid, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(pages, key = { it.name }) { p ->
+                                    val active = p.name == chosenPageName
+                                    Box(
+                                        Modifier
+                                            .clip(CircleShape)
+                                            .background(if (active) palette.accent else palette.inputBg)
+                                            .border(0.8.dp, if (active) palette.accent else palette.divider, CircleShape)
+                                            .clickable { chosenPageName = p.name }
+                                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                                    ) {
+                                        Text(p.name, color = if (active) Color.White else palette.textHigh, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                                     }
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF30D158)),
-                                modifier = Modifier.height(54.dp),
-                            ) {
-                                Icon(Icons.Filled.Add, null, tint = Color.Black, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text("Carrossel em \"${activePage.name}\"", color = palette.textMid, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(activePage.carousels.ifEmpty { listOf("Em Alta") }) { car ->
+                                    val active = car == chosenSection
+                                    Box(
+                                        Modifier
+                                            .clip(CircleShape)
+                                            .background(if (active) palette.accent else palette.inputBg)
+                                            .border(0.8.dp, if (active) palette.accent else palette.divider, CircleShape)
+                                            .clickable { chosenSection = car }
+                                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                                    ) {
+                                        Text(car, color = if (active) Color.White else palette.textHigh, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                                    }
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                AdminField(quickCarousel, { quickCarousel = it }, "Criar carrossel aqui (ex.: Animes)", modifier = Modifier.weight(1f))
+                                Button(
+                                    onClick = {
+                                        val clean = quickCarousel.trim()
+                                        if (clean.isNotBlank() && activePage.carousels.none { it.equals(clean, true) }) {
+                                            val updated = pages.map { p ->
+                                                if (p.name == activePage.name) p.copy(carousels = p.carousels + clean) else p
+                                            }
+                                            onSavePages(updated)
+                                            chosenSection = clean
+                                            quickCarousel = ""
+                                            onNotify("Carrossel \"$clean\" criado!")
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF30D158)),
+                                    modifier = Modifier.height(54.dp),
+                                ) {
+                                    Icon(Icons.Filled.Add, null, tint = Color.Black, modifier = Modifier.size(20.dp))
+                                }
                             }
                         }
                     }
                     item {
-                        Spacer(Modifier.height(10.dp))
                         Button(
                             onClick = { step = 2 },
                             shape = CircleShape,
@@ -971,51 +1160,40 @@ private fun AdminAddWizardView(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     item {
-                        Text(
-                            "Destino: $chosenPageName → $chosenSection",
-                            color = palette.accent,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            AdminField(searchQuery, { searchQuery = it }, "Ex.: Ben 10, Naruto, Breaking Bad", modifier = Modifier.weight(1f))
-                            Button(
-                                onClick = {
-                                    if (searchQuery.trim().length >= 2) {
-                                        scope.launch {
-                                            searching = true
-                                            searchResults = repo.searchTmdb(searchQuery.trim(), chosenSection, chosenPageName)
-                                            searching = false
+                        AdminSectionCard("Destino: $chosenPageName → $chosenSection") {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                AdminField(searchQuery, { searchQuery = it }, "Ex.: Jujutsu Kaisen, Ben 10", modifier = Modifier.weight(1f))
+                                Button(
+                                    onClick = {
+                                        if (searchQuery.trim().length >= 2) {
+                                            scope.launch {
+                                                searching = true
+                                                searchResults = repo.searchTmdb(searchQuery.trim(), chosenSection, chosenPageName)
+                                                searching = false
+                                            }
                                         }
-                                    }
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-                                modifier = Modifier.height(54.dp),
-                            ) {
-                                if (searching) {
-                                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                                } else {
-                                    Icon(Icons.Filled.Search, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                                    modifier = Modifier.height(54.dp),
+                                ) {
+                                    if (searching) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                                    else Icon(Icons.Filled.Search, null, tint = Color.White, modifier = Modifier.size(20.dp))
                                 }
                             }
-                        }
-                    }
-                    item {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(palette.card)
-                                .border(0.8.dp, palette.divider, RoundedCornerShape(14.dp))
-                                .clickable { onManual(chosenPageName, chosenSection) },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(Icons.Filled.Add, null, tint = palette.accent, modifier = Modifier.size(19.dp))
-                            Text("Adicionar manualmente", color = palette.textHigh, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, modifier = Modifier.padding(start = 6.dp))
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(palette.inputBg)
+                                    .clickable { onManual(chosenPageName, chosenSection) },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Filled.Add, null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                                Text("Adicionar manualmente", color = palette.textHigh, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))
+                            }
                         }
                     }
                     itemsIndexed(searchResults) { _, match ->
@@ -1034,11 +1212,11 @@ private fun AdminAddWizardView(
                                     if (tid != null) {
                                         scope.launch {
                                             loadingPosters = true
-                                            posters = repo.fetchTmdbPosters(match.mediaType, tid)
+                                            mediaImages = repo.fetchTmdbMediaImages(match.mediaType, tid)
                                             loadingPosters = false
                                         }
                                     } else {
-                                        posters = emptyList()
+                                        mediaImages = TmdbMediaImages()
                                     }
                                 }
                                 .padding(10.dp),
@@ -1048,11 +1226,7 @@ private fun AdminAddWizardView(
                             AsyncImage(
                                 match.imageUrl,
                                 match.title,
-                                Modifier
-                                    .width(56.dp)
-                                    .height(82.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.inputBg),
+                                Modifier.width(56.dp).height(82.dp).clip(RoundedCornerShape(10.dp)).background(palette.inputBg),
                                 contentScale = ContentScale.Crop,
                             )
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1061,22 +1235,13 @@ private fun AdminAddWizardView(
                                     Box(
                                         Modifier
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(if (isSeries) Color(0xFF0A84FF).copy(alpha = 0.2f) else Color(0xFFE50914).copy(alpha = 0.2f))
+                                            .background(if (isSeries) palette.accent.copy(alpha = 0.20f) else RedNetflix.copy(alpha = 0.20f))
                                             .padding(horizontal = 6.dp, vertical = 2.dp),
                                     ) {
-                                        Text(
-                                            if (isSeries) "SÉRIE" else "FILME",
-                                            color = if (isSeries) palette.accent else RedNetflix,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                        )
+                                        Text(if (isSeries) "SÉRIE" else "FILME", color = if (isSeries) palette.accent else RedNetflix, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                     }
-                                    if (match.year.isNotBlank()) {
-                                        Text(match.year, color = palette.textMid, fontSize = 12.5.sp)
-                                    }
-                                    if (match.rating.isNotBlank()) {
-                                        Text("★ ${match.rating}", color = palette.textMid, fontSize = 12.5.sp)
-                                    }
+                                    if (match.year.isNotBlank()) Text(match.year, color = palette.textMid, fontSize = 12.5.sp)
+                                    if (match.rating.isNotBlank()) Text("★ ${match.rating}", color = palette.textMid, fontSize = 12.5.sp)
                                 }
                                 Text("Toque para escolher a capa", color = palette.accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                             }
@@ -1087,15 +1252,12 @@ private fun AdminAddWizardView(
 
                 3 -> {
                     val item = pickedResult
+                    val posters = mediaImages.posters
+                    val defaultLogo = mediaImages.logos.firstOrNull { it.lang == "pt" }?.url
+                        ?: mediaImages.logos.firstOrNull()?.url.orEmpty()
                     val availableLangs = remember(posters) {
                         listOf("all") + posters.map { it.lang }.distinct().sortedBy {
-                            when (it) {
-                                "pt" -> 0
-                                "none" -> 1
-                                "en" -> 2
-                                "es" -> 3
-                                else -> 9
-                            }
+                            when (it) { "pt" -> 0; "none" -> 1; "en" -> 2; "es" -> 3; else -> 9 }
                         }
                     }
                     val filteredPosters = remember(posters, posterLangFilter) {
@@ -1103,27 +1265,11 @@ private fun AdminAddWizardView(
                     }
 
                     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-                        Text(
-                            item?.title.orEmpty(),
-                            color = palette.textHigh,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
-                        Text(
-                            "Escolha a capa desejada (filtre por idioma)",
-                            color = palette.textMid,
-                            fontSize = 13.sp,
-                            modifier = Modifier.padding(bottom = 10.dp),
-                        )
+                        Text(item?.title.orEmpty(), color = palette.textHigh, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                        Text("Escolha a capa desejada (você também pode trocar logo e fundo no editor)", color = palette.textMid, fontSize = 12.5.sp, modifier = Modifier.padding(bottom = 10.dp))
 
                         if (availableLangs.size > 1) {
-                            LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(bottom = 12.dp),
-                            ) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 10.dp)) {
                                 items(availableLangs) { code ->
                                     val active = posterLangFilter == code
                                     Box(
@@ -1134,12 +1280,7 @@ private fun AdminAddWizardView(
                                             .clickable { posterLangFilter = code }
                                             .padding(horizontal = 14.dp, vertical = 7.dp),
                                     ) {
-                                        Text(
-                                            Tmdb.languageLabel(code),
-                                            color = if (active) Color.White else palette.textHigh,
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                        )
+                                        Text(Tmdb.languageLabel(code), color = if (active) Color.White else palette.textHigh, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -1149,15 +1290,10 @@ private fun AdminAddWizardView(
                             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     CircularProgressIndicator(color = palette.accent)
-                                    Text(
-                                        if (loadingDetails) "Preenchendo todos os dados automaticamente..." else "Buscando capas no TMDB...",
-                                        color = palette.textMid,
-                                        fontSize = 13.5.sp,
-                                    )
+                                    Text(if (loadingDetails) "Preenchendo todos os dados e temporadas..." else "Buscando capas no TMDB...", color = palette.textMid, fontSize = 13.5.sp)
                                 }
                             }
                         } else {
-                            // Also allow continuing directly with default TMDB poster
                             Button(
                                 onClick = {
                                     if (item != null) {
@@ -1167,7 +1303,8 @@ private fun AdminAddWizardView(
                                                 loadingDetails = true
                                                 val meta = repo.fetchTmdbDetails(item.mediaType, tid, item.imageUrl, chosenSection, chosenPageName)
                                                 loadingDetails = false
-                                                onReadyForForm(meta?.movie ?: item, meta?.seasonNumbers.orEmpty())
+                                                val m = (meta?.movie ?: item).let { if (it.logoUrl.isBlank()) it.copy(logoUrl = defaultLogo) else it }
+                                                onReadyForForm(m, meta?.seasonNumbers.orEmpty())
                                             }
                                         } else {
                                             onReadyForForm(item, emptyList())
@@ -1204,10 +1341,10 @@ private fun AdminAddWizardView(
                                                             loadingDetails = true
                                                             val meta = repo.fetchTmdbDetails(item.mediaType, tid, option.url, chosenSection, chosenPageName)
                                                             loadingDetails = false
-                                                            onReadyForForm(
-                                                                meta?.movie ?: item.copy(imageUrl = option.url),
-                                                                meta?.seasonNumbers.orEmpty(),
-                                                            )
+                                                            val m = (meta?.movie ?: item.copy(imageUrl = option.url)).let {
+                                                                if (it.logoUrl.isBlank()) it.copy(logoUrl = defaultLogo) else it
+                                                            }
+                                                            onReadyForForm(m, meta?.seasonNumbers.orEmpty())
                                                         }
                                                     } else {
                                                         onReadyForForm(item.copy(imageUrl = option.url), emptyList())
@@ -1224,12 +1361,7 @@ private fun AdminAddWizardView(
                                                 .background(Color.Black.copy(alpha = 0.68f))
                                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                                         ) {
-                                            Text(
-                                                Tmdb.languageLabel(option.lang),
-                                                color = Color.White,
-                                                fontSize = 9.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                            )
+                                            Text(Tmdb.languageLabel(option.lang), color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -1252,9 +1384,14 @@ private fun AdminEditContentView(
 ) {
     val palette = LocalBrPlayPalette.current
     var filterPage by remember { mutableStateOf("Todas") }
+    var search by remember { mutableStateOf("") }
     val pageFilters = remember(pages) { listOf("Todas") + pages.map { it.name } }
-    val visibleList = remember(existing, filterPage) {
-        if (filterPage == "Todas") existing else existing.filter { it.pageName.equals(filterPage, true) }
+    val visibleList = remember(existing, filterPage, search) {
+        existing.filter { m ->
+            val matchPage = filterPage == "Todas" || m.pageName.equals(filterPage, true) || m.visibleIn.any { it.equals(filterPage, true) }
+            val matchSearch = search.isBlank() || m.title.contains(search, true)
+            matchPage && matchSearch
+        }
     }
 
     LazyColumn(
@@ -1265,11 +1402,13 @@ private fun AdminEditContentView(
         item {
             AdminMenuCard(
                 title = "Editar Banner Principal",
-                desc = "Alterar capa, título ou trailer da Home",
+                desc = "Alterar capa, logo, título ou trailer da Home",
                 icon = Icons.Filled.Movie,
                 onClick = onOpenBanner,
             )
             Spacer(Modifier.height(10.dp))
+            AdminField(search, { search = it }, "Filtrar por nome...")
+            Spacer(Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(pageFilters) { name ->
                     val active = filterPage == name
@@ -1286,9 +1425,10 @@ private fun AdminEditContentView(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text("Cadastrados (${visibleList.size})", color = palette.textMid, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+            Text("Cadastrados (${visibleList.size})", color = palette.textMid, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
         items(visibleList, key = { it.id ?: it.title }) { m ->
+            val seasonCount = m.episodes.map { it.season.coerceAtLeast(1) }.distinct().size
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -1303,14 +1443,15 @@ private fun AdminEditContentView(
                 AsyncImage(
                     m.imageUrl,
                     m.title,
-                    Modifier.width(48.dp).height(70.dp).clip(RoundedCornerShape(9.dp)).background(palette.inputBg),
+                    Modifier.width(50.dp).height(74.dp).clip(RoundedCornerShape(10.dp)).background(palette.inputBg),
                     contentScale = ContentScale.Crop,
                 )
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(m.title, color = palette.textHigh, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("${m.pageName} → ${m.section}${if (m.year.isNotBlank()) " · ${m.year}" else ""}", color = palette.textMid, fontSize = 12.sp)
+                    val extraPages = if (m.visibleIn.isNotEmpty()) " + ${m.visibleIn.joinToString(", ")}" else ""
+                    Text("${m.pageName}$extraPages → ${m.section}", color = palette.textMid, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (m.episodes.isNotEmpty()) {
-                        Text("${m.episodes.size} episódio(s)", color = palette.accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("$seasonCount temp. · ${m.episodes.size} ep.", color = palette.accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 IconButton(onClick = { m.id?.let { onDeleteMovie(it, m.title) } }) {
@@ -1326,23 +1467,36 @@ private fun AdminEditContentView(
 private fun AdminAvatarsView(
     profiles: List<Profile>,
     onAddProfile: (String, String) -> Unit,
+    onUpdateProfile: (Profile) -> Unit,
+    onDeleteProfile: (Long) -> Unit,
 ) {
     val palette = LocalBrPlayPalette.current
     var name by remember { mutableStateOf("") }
     var selectedUri by remember { mutableStateOf(AvatarCatalog.avatars.firstOrNull()?.assetUri ?: "🍿") }
+    var editingProfile by remember { mutableStateOf<Profile?>(null) }
 
     Column(
-        Modifier
-            .fillMaxSize()
-            .padding(horizontal = 18.dp),
+        Modifier.fillMaxSize().padding(horizontal = 18.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        Text("Perfis ativos (${profiles.size})", color = palette.textMid, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
+        Text("Perfis ativos (${profiles.size}) — toque para editar ou excluir", color = palette.textMid, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(10.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             items(profiles, key = { it.id }) { p ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    AvatarTile(p.avatar, p.colorIndex, p.name, size = 62)
+                    Box(contentAlignment = Alignment.BottomEnd) {
+                        AvatarTile(p.avatar, p.colorIndex, p.name, size = 66, onClick = { editingProfile = p })
+                        Box(
+                            Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(palette.accent)
+                                .border(1.5.dp, palette.bg, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Filled.Edit, null, tint = Color.White, modifier = Modifier.size(12.dp))
+                        }
+                    }
                     Text(p.name, color = palette.textHigh, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                 }
             }
@@ -1360,10 +1514,10 @@ private fun AdminAvatarsView(
             modifier = Modifier.fillMaxWidth().height(48.dp),
         ) {
             Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(18.dp))
-            Text("Adicionar Perfil com Avatar", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
+            Text("Criar Perfil com Avatar", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
         }
         Spacer(Modifier.height(14.dp))
-        Text("Escolha o avatar", color = palette.textMid, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+        Text("Escolha o rosto do avatar", color = palette.textMid, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
@@ -1387,6 +1541,16 @@ private fun AdminAvatarsView(
             }
         }
     }
+
+    editingProfile?.let { target ->
+        ProfileEditorSheet(
+            profile = target,
+            canDelete = profiles.size > 1,
+            onSave = onUpdateProfile,
+            onDelete = onDeleteProfile,
+            onDismiss = { editingProfile = null },
+        )
+    }
 }
 
 @Composable
@@ -1403,7 +1567,10 @@ private fun AdminMovieFormView(
 
     var title by remember(initial) { mutableStateOf(initial.title) }
     var imageUrl by remember(initial) { mutableStateOf(initial.imageUrl) }
+    var logoUrl by remember(initial) { mutableStateOf(initial.logoUrl) }
+    var backdropUrl by remember(initial) { mutableStateOf(initial.backdropUrl) }
     var pageName by remember(initial) { mutableStateOf(initial.pageName.ifBlank { pages.firstOrNull()?.name ?: "Home" }) }
+    var extraVisiblePages by remember(initial) { mutableStateOf(initial.visibleIn.toSet()) }
     val activePage = pages.firstOrNull { it.name == pageName } ?: pages.first()
     var section by remember(initial) { mutableStateOf(initial.section.ifBlank { activePage.carousels.firstOrNull() ?: "Em Alta" }) }
     var description by remember(initial) { mutableStateOf(initial.description) }
@@ -1424,215 +1591,288 @@ private fun AdminMovieFormView(
     var episodes by remember(initial) { mutableStateOf(initial.episodes) }
 
     var seasonNumbers by remember(initial, initialSeasonNumbers) { mutableStateOf(initialSeasonNumbers) }
-    var selectedSeason by remember { mutableIntStateOf(initialSeasonNumbers.firstOrNull() ?: 1) }
+    var selectedSeason by remember { mutableIntStateOf(initialSeasonNumbers.firstOrNull() ?: episodes.firstOrNull()?.season ?: 1) }
     var importingEpisodes by remember { mutableStateOf(false) }
+    var mediaPickerTab by remember { mutableStateOf<MediaTab?>(null) }
 
-    // Fetch season list if editing an existing TV series that has a tmdbId
     LaunchedEffect(initial.tmdbId, initial.mediaType) {
         val tid = initial.tmdbId
-        if (tid != null && initial.mediaType == "tv" && seasonNumbers.isEmpty()) {
+        if (tid != null && (initial.mediaType == "tv" || episodes.isNotEmpty()) && seasonNumbers.isEmpty()) {
             val meta = repo.fetchTmdbDetails("tv", tid, initial.imageUrl, section, pageName)
             if (meta != null && meta.seasonNumbers.isNotEmpty()) {
                 seasonNumbers = meta.seasonNumbers
-                selectedSeason = meta.seasonNumbers.first()
+                if (selectedSeason !in meta.seasonNumbers) selectedSeason = meta.seasonNumbers.first()
             }
         }
     }
 
+    val existingSeasons = remember(episodes, seasonNumbers) {
+        (seasonNumbers + episodes.map { it.season.coerceAtLeast(1) }).distinct().sorted()
+    }
+    val visibleEpisodes = remember(episodes, selectedSeason) {
+        episodes.mapIndexedNotNull { idx, ep ->
+            if (ep.season.coerceAtLeast(1) == selectedSeason) idx to ep else null
+        }.sortedBy { it.second.number }
+    }
+
+    fun buildUpdatedMovie(): Movie = initial.copy(
+        title = title.trim().ifBlank { "Sem título" },
+        imageUrl = imageUrl.trim(),
+        logoUrl = logoUrl.trim(),
+        backdropUrl = backdropUrl.trim(),
+        trailerUrl = trailerUrl.trim(),
+        description = description.trim(),
+        year = year.trim(),
+        genre = genre.trim(),
+        country = country.trim(),
+        rating = rating.trim(),
+        resolution = resolution.trim().ifBlank { "FHD" },
+        videoUrls = directUrls.lines().map { it.trim() }.filter { it.isNotBlank() },
+        audioUrls = audioUrls.lines().map { it.trim() }.filter { it.isNotBlank() },
+        subtitleUrls = subtitleUrls.lines().map { it.trim() }.filter { it.isNotBlank() },
+        magnetUri = magnet.trim().ifBlank { null },
+        torrentUrl = torrent.trim().ifBlank { null },
+        episodes = episodes,
+        isDubbed = dubbed,
+        isSubtitled = subtitled,
+        isNew = newBadge,
+        section = section.ifBlank { "Em Alta" },
+        pageName = pageName.ifBlank { "Home" },
+        visibleIn = extraVisiblePages.filterNot { it.equals(pageName, true) },
+    )
+
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Preview header
-        if (imageUrl.isNotBlank()) {
-            item {
-                Row(
+        // Visual Media Header Card (Cover + Logo + Backdrop edit triggers)
+        item {
+            AdminSectionCard("Visual do Título", "Troque capa, logo e imagem de fundo") {
+                Box(
                     Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(palette.card)
-                        .border(0.75.dp, palette.divider, RoundedCornerShape(16.dp))
-                        .padding(12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .height(140.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.inputBg),
                 ) {
-                    AsyncImage(
-                        imageUrl,
-                        title,
-                        Modifier
-                            .width(66.dp)
-                            .height(98.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(palette.inputBg),
-                        contentScale = ContentScale.Crop,
-                    )
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(title.ifBlank { "Sem título" }, color = palette.textHigh, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(listOf(year, rating.takeIf { it.isNotBlank() }?.let { "★ $it" }, genre).filterNotNull().filter { it.isNotBlank() }.joinToString(" · "), color = palette.textMid, fontSize = 12.sp, maxLines = 2)
-                        Text("Destino: $pageName → $section", color = palette.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    val bgImg = backdropUrl.ifBlank { imageUrl }
+                    if (bgImg.isNotBlank()) {
+                        AsyncImage(bgImg, title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    }
+                    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.42f)))
+                    Row(
+                        Modifier.align(Alignment.CenterStart).padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AsyncImage(
+                            imageUrl,
+                            title,
+                            Modifier.width(70.dp).height(104.dp).clip(RoundedCornerShape(10.dp)).background(palette.card),
+                            contentScale = ContentScale.Crop,
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (logoUrl.isNotBlank()) {
+                                AsyncImage(logoUrl, "Logo", Modifier.height(36.dp).width(140.dp), contentScale = ContentScale.Fit)
+                            } else {
+                                Text(title.ifBlank { "Sem título" }, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2)
+                            }
+                            Text("$pageName → $section", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                if (initial.tmdbId != null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        MediaTab.entries.forEach { t ->
+                            Row(
+                                Modifier
+                                    .weight(1f)
+                                    .clip(CircleShape)
+                                    .background(palette.accent.copy(alpha = 0.14f))
+                                    .border(0.75.dp, palette.accent.copy(alpha = 0.35f), CircleShape)
+                                    .clickable { mediaPickerTab = t }
+                                    .padding(vertical = 9.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Filled.Image, null, tint = palette.accent, modifier = Modifier.size(15.dp))
+                                Text(t.label, color = palette.accent, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // Quick save directly button at top
+        // Quick save directly button
         item {
             Button(
                 onClick = {
-                    val movie = initial.copy(
-                        title = title.trim().ifBlank { "Sem título" },
-                        imageUrl = imageUrl.trim(),
-                        trailerUrl = trailerUrl.trim(),
-                        description = description.trim(),
-                        year = year.trim(),
-                        genre = genre.trim(),
-                        country = country.trim(),
-                        rating = rating.trim(),
-                        resolution = resolution.trim().ifBlank { "FHD" },
-                        videoUrls = directUrls.lines().map { it.trim() }.filter { it.isNotBlank() },
-                        audioUrls = audioUrls.lines().map { it.trim() }.filter { it.isNotBlank() },
-                        subtitleUrls = subtitleUrls.lines().map { it.trim() }.filter { it.isNotBlank() },
-                        magnetUri = magnet.trim().ifBlank { null },
-                        torrentUrl = torrent.trim().ifBlank { null },
-                        episodes = episodes,
-                        isDubbed = dubbed,
-                        isSubtitled = subtitled,
-                        isNew = newBadge,
-                        section = section.ifBlank { "Em Alta" },
-                        pageName = pageName.ifBlank { "Home" },
-                    )
-                    onSave(movie, section.ifBlank { "Em Alta" }, pageName.ifBlank { "Home" })
+                    val m = buildUpdatedMovie()
+                    onSave(m, m.section, m.pageName)
                 },
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF30D158)),
                 modifier = Modifier.fillMaxWidth().height(48.dp),
             ) {
                 Icon(Icons.Filled.Check, null, tint = Color.Black, modifier = Modifier.size(19.dp))
-                Text("Salvar direto", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(start = 6.dp))
+                Text("Salvar título", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 15.sp, modifier = Modifier.padding(start = 6.dp))
             }
         }
 
-        item { AdminField(title, { title = it }, "Título") }
-        item { AdminField(imageUrl, { imageUrl = it }, "URL da Capa (TMDB ou https)") }
-
-        // Destination pickers
+        // Destination + Multi-page Visibility Card
         item {
-            Text("Página", color = palette.textMid, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(6.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(pages, key = { it.name }) { p ->
-                    val active = pageName.equals(p.name, true)
-                    Box(
-                        Modifier
-                            .clip(CircleShape)
-                            .background(if (active) palette.accent else palette.card)
-                            .border(0.75.dp, if (active) palette.accent else palette.divider, CircleShape)
-                            .clickable {
-                                pageName = p.name
-                                if (p.carousels.isNotEmpty() && p.carousels.none { it == section }) {
-                                    section = p.carousels.first()
+            AdminSectionCard(
+                "Onde este conteúdo aparece",
+                "Evita misturar conteúdos da Home com Séries, Filmes ou Novidades",
+            ) {
+                Text("Página principal", color = palette.textMid, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(pages, key = { it.name }) { p ->
+                        val active = pageName.equals(p.name, true)
+                        Box(
+                            Modifier
+                                .clip(CircleShape)
+                                .background(if (active) palette.accent else palette.inputBg)
+                                .border(0.75.dp, if (active) palette.accent else palette.divider, CircleShape)
+                                .clickable {
+                                    pageName = p.name
+                                    extraVisiblePages = extraVisiblePages - p.name
+                                    if (p.carousels.isNotEmpty() && p.carousels.none { it == section }) {
+                                        section = p.carousels.first()
+                                    }
                                 }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        ) {
+                            Text(p.name, color = if (active) Color.White else palette.textHigh, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                Text("Carrossel em \"$pageName\"", color = palette.textMid, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(activePage.carousels.ifEmpty { listOf("Em Alta") }) { sec ->
+                        val active = section.equals(sec, true)
+                        Box(
+                            Modifier
+                                .clip(CircleShape)
+                                .background(if (active) palette.accent else palette.inputBg)
+                                .border(0.75.dp, if (active) palette.accent else palette.divider, CircleShape)
+                                .clickable { section = sec }
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        ) {
+                            Text(sec, color = if (active) Color.White else palette.textHigh, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(2.dp))
+                Text("Também mostrar em (opcional):", color = palette.textMid, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(pages.filterNot { it.name.equals(pageName, true) }, key = { "extra-${it.name}" }) { p ->
+                        val checked = extraVisiblePages.any { it.equals(p.name, true) }
+                        Row(
+                            Modifier
+                                .clip(CircleShape)
+                                .background(if (checked) Color(0xFF30D158).copy(alpha = 0.20f) else palette.inputBg)
+                                .border(0.8.dp, if (checked) Color(0xFF30D158) else palette.divider, CircleShape)
+                                .clickable {
+                                    extraVisiblePages = if (checked) {
+                                        extraVisiblePages.filterNot { it.equals(p.name, true) }.toSet()
+                                    } else {
+                                        extraVisiblePages + p.name
+                                    }
+                                }
+                                .padding(horizontal = 13.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (checked) Icon(Icons.Filled.Check, null, tint = Color(0xFF30D158), modifier = Modifier.size(14.dp))
+                            Text(p.name, color = if (checked) Color(0xFF30D158) else palette.textHigh, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Metadata Card
+        item {
+            AdminSectionCard("Informações e Links") {
+                AdminField(title, { title = it }, "Título")
+                AdminField(imageUrl, { imageUrl = it }, "URL da Capa (poster)")
+                AdminField(logoUrl, { logoUrl = it }, "URL do Logo (PNG transparente)")
+                AdminField(backdropUrl, { backdropUrl = it }, "URL do Fundo (backdrop)")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AdminField(year, { year = it }, "Ano", modifier = Modifier.weight(1f))
+                    AdminField(rating, { rating = it }, "Nota", modifier = Modifier.weight(1f))
+                    AdminField(resolution, { resolution = it }, "Res.", modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AdminField(genre, { genre = it }, "Gênero", modifier = Modifier.weight(1.4f))
+                    AdminField(country, { country = it }, "País", modifier = Modifier.weight(1f))
+                }
+                AdminField(description, { description = it }, "Sinopse", singleLine = false, maxLines = 4, modifier = Modifier.height(96.dp))
+                AdminField(trailerUrl, { trailerUrl = it }, "URL do Trailer (opcional)")
+                AdminField(directUrls, { directUrls = it }, "URLs diretas (.mp4 / .m3u8, uma por linha)", singleLine = false, maxLines = 3, modifier = Modifier.height(82.dp))
+                AdminField(audioUrls, { audioUrls = it }, "Áudios extras (.mp3/.m4a)", singleLine = false, maxLines = 2, modifier = Modifier.height(68.dp))
+                AdminField(subtitleUrls, { subtitleUrls = it }, "Legendas extras (.srt/.vtt)", singleLine = false, maxLines = 2, modifier = Modifier.height(68.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AdminField(magnet, { magnet = it }, "Magnet link", modifier = Modifier.weight(1f))
+                    AdminField(torrent, { torrent = it }, ".torrent", modifier = Modifier.weight(1f))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val cbColors = CheckboxDefaults.colors(checkedColor = palette.accent, checkmarkColor = Color.White, uncheckedColor = palette.textMid)
+                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(dubbed, { dubbed = it }, colors = cbColors); Text("Dublado", color = palette.textHigh, fontSize = 12.5.sp) }
+                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(subtitled, { subtitled = it }, colors = cbColors); Text("Legendado", color = palette.textHigh, fontSize = 12.5.sp) }
+                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(newBadge, { newBadge = it }, colors = cbColors); Text("NOVO", color = palette.textHigh, fontSize = 12.5.sp) }
+                }
+            }
+        }
+
+        // Season-Separated Episodes Manager + TMDB Importer
+        item {
+            AdminSectionCard(
+                title = "Temporadas e Episódios (${episodes.size} total)",
+                subtitle = "Cada temporada fica separada corretamente no app",
+            ) {
+                if (existingSeasons.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(existingSeasons) { s ->
+                            val countInS = episodes.count { it.season.coerceAtLeast(1) == s }
+                            val active = selectedSeason == s
+                            Box(
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(if (active) palette.accent else palette.inputBg)
+                                    .border(0.75.dp, if (active) palette.accent else palette.divider, CircleShape)
+                                    .clickable { selectedSeason = s }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                            ) {
+                                Text("T$s ($countInS)", color = if (active) Color.White else palette.textHigh, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                             }
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
-                    ) {
-                        Text(p.name, color = if (active) Color.White else palette.textHigh, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-
-        item {
-            Text("Carrossel em \"$pageName\"", color = palette.textMid, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(6.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(activePage.carousels.ifEmpty { listOf("Em Alta") }) { sec ->
-                    val active = section.equals(sec, true)
-                    Box(
-                        Modifier
-                            .clip(CircleShape)
-                            .background(if (active) palette.accent else palette.card)
-                            .border(0.75.dp, if (active) palette.accent else palette.divider, CircleShape)
-                            .clickable { section = sec }
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
-                    ) {
-                        Text(sec, color = if (active) Color.White else palette.textHigh, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AdminField(year, { year = it }, "Ano", modifier = Modifier.weight(1f))
-                AdminField(rating, { rating = it }, "Nota", modifier = Modifier.weight(1f))
-                AdminField(resolution, { resolution = it }, "Res.", modifier = Modifier.weight(1f))
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AdminField(genre, { genre = it }, "Gênero", modifier = Modifier.weight(1.4f))
-                AdminField(country, { country = it }, "País", modifier = Modifier.weight(1f))
-            }
-        }
-        item { AdminField(description, { description = it }, "Sinopse", singleLine = false, maxLines = 4, modifier = Modifier.height(96.dp)) }
-        item { AdminField(trailerUrl, { trailerUrl = it }, "URL do Trailer (opcional)") }
-        item { AdminField(directUrls, { directUrls = it }, "URLs diretas (.mp4 / .m3u8, uma por linha)", singleLine = false, maxLines = 4, modifier = Modifier.height(88.dp)) }
-        item { AdminField(audioUrls, { audioUrls = it }, "Áudios extras (.mp3/.m4a, uma por linha)", singleLine = false, maxLines = 3, modifier = Modifier.height(74.dp)) }
-        item { AdminField(subtitleUrls, { subtitleUrls = it }, "Legendas extras (.srt/.vtt, uma por linha)", singleLine = false, maxLines = 3, modifier = Modifier.height(74.dp)) }
-        item { AdminField(magnet, { magnet = it }, "Magnet link (opcional)") }
-        item { AdminField(torrent, { torrent = it }, "URL .torrent (opcional)") }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val cbColors = CheckboxDefaults.colors(checkedColor = palette.accent, checkmarkColor = Color.White, uncheckedColor = palette.textMid)
-                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(dubbed, { dubbed = it }, colors = cbColors); Text("Dublado", color = palette.textHigh, fontSize = 13.sp) }
-                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(subtitled, { subtitled = it }, colors = cbColors); Text("Legendado", color = palette.textHigh, fontSize = 13.sp) }
-                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(newBadge, { newBadge = it }, colors = cbColors); Text("NOVO", color = palette.textHigh, fontSize = 13.sp) }
-            }
-        }
-
-        // TMDB Automatic Season / Episode Importer for TV Series!
-        if (initial.tmdbId != null && (initial.mediaType == "tv" || seasonNumbers.isNotEmpty())) {
-            item {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(palette.accent.copy(alpha = 0.10f))
-                        .border(0.8.dp, palette.accent.copy(alpha = 0.30f), RoundedCornerShape(18.dp))
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        "Importar Episódios Automático (TMDB)",
-                        color = palette.accent,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 15.sp,
-                    )
-                    Text(
-                        "Título, sinopse, duração e capa de cada episódio serão preenchidos automaticamente. Depois basta colar o link de vídeo!",
-                        color = palette.textMid,
-                        fontSize = 12.5.sp,
-                    )
-
-                    if (seasonNumbers.isNotEmpty()) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(seasonNumbers) { s ->
-                                val active = selectedSeason == s
-                                Box(
-                                    Modifier
-                                        .clip(CircleShape)
-                                        .background(if (active) palette.accent else palette.card)
-                                        .border(0.7.dp, if (active) palette.accent else palette.divider, CircleShape)
-                                        .clickable { selectedSeason = s }
-                                        .padding(horizontal = 13.dp, vertical = 6.dp),
-                                ) {
-                                    Text("T$s", color = if (active) Color.White else palette.textHigh, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                                }
+                        }
+                        item {
+                            Box(
+                                Modifier
+                                    .clip(CircleShape)
+                                    .background(palette.inputBg)
+                                    .border(0.75.dp, palette.divider, CircleShape)
+                                    .clickable {
+                                        val nextS = (existingSeasons.maxOrNull() ?: 0) + 1
+                                        seasonNumbers = (seasonNumbers + nextS).distinct().sorted()
+                                        selectedSeason = nextS
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                            ) {
+                                Text("+ Temp.", color = palette.accent, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
+                }
 
+                if (initial.tmdbId != null && (initial.mediaType == "tv" || seasonNumbers.isNotEmpty())) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(
                             enabled = !importingEpisodes,
@@ -1641,7 +1881,7 @@ private fun AdminMovieFormView(
                                 scope.launch {
                                     importingEpisodes = true
                                     val fetched = repo.fetchTmdbSeasonEpisodes(tid, selectedSeason)
-                                    val others = episodes.filterNot { it.season == selectedSeason }
+                                    val others = episodes.filterNot { it.season.coerceAtLeast(1) == selectedSeason }
                                     episodes = (others + fetched).sortedWith(compareBy({ it.season }, { it.number }))
                                     importingEpisodes = false
                                     onNotify("${fetched.size} episódio(s) da Temporada $selectedSeason importados!")
@@ -1653,7 +1893,7 @@ private fun AdminMovieFormView(
                             contentPadding = PaddingValues(horizontal = 10.dp),
                         ) {
                             Icon(Icons.Filled.Download, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            Text("Temporada $selectedSeason", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, modifier = Modifier.padding(start = 4.dp))
+                            Text("Importar T$selectedSeason", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, modifier = Modifier.padding(start = 4.dp))
                         }
 
                         Button(
@@ -1668,7 +1908,7 @@ private fun AdminMovieFormView(
                                     }
                                     episodes = importedAll.sortedWith(compareBy({ it.season }, { it.number }))
                                     importingEpisodes = false
-                                    onNotify("${importedAll.size} episódios de ${seasonNumbers.size} temporada(s) importados!")
+                                    onNotify("${importedAll.size} episódios em ${seasonNumbers.size} temporada(s)!")
                                 }
                             },
                             shape = CircleShape,
@@ -1676,37 +1916,31 @@ private fun AdminMovieFormView(
                             modifier = Modifier.weight(1f).height(44.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp),
                         ) {
-                            if (importingEpisodes) {
-                                CircularProgressIndicator(color = Color.Black, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                            } else {
-                                Text("TODAS Temp.", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                            }
+                            if (importingEpisodes) CircularProgressIndicator(color = Color.Black, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                            else Text("TODAS Temp.", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                         }
                     }
                 }
-            }
-        }
 
-        item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Episódios (${episodes.size})", color = palette.textHigh, fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
                 Button(
                     onClick = {
-                        episodes = episodes + Episode(
-                            season = episodes.lastOrNull()?.season ?: selectedSeason,
-                            number = (episodes.filter { it.season == (episodes.lastOrNull()?.season ?: selectedSeason) }.maxOfOrNull { it.number } ?: 0) + 1,
-                        )
+                        val nextNum = (episodes.filter { it.season.coerceAtLeast(1) == selectedSeason }.maxOfOrNull { it.number } ?: 0) + 1
+                        episodes = (episodes + Episode(season = selectedSeason, number = nextNum))
+                            .sortedWith(compareBy({ it.season }, { it.number }))
                     },
                     shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent.copy(alpha = 0.16f)),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.inputBg),
+                    modifier = Modifier.fillMaxWidth().height(42.dp),
                 ) {
                     Icon(Icons.Filled.Add, null, tint = palette.accent, modifier = Modifier.size(16.dp))
-                    Text("Episódio", color = palette.accent, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
+                    Text("Adicionar episódio na Temporada $selectedSeason", color = palette.accent, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(start = 5.dp))
                 }
             }
         }
 
-        itemsIndexed(episodes) { index, ep ->
+        itemsIndexed(visibleEpisodes) { _, pair ->
+            val index = pair.first
+            val ep = pair.second
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -1737,49 +1971,51 @@ private fun AdminMovieFormView(
                             fontSize = 14.sp,
                         )
                     }
-                    IconButton(onClick = { episodes = episodes.toMutableList().also { it.removeAt(index) } }) {
+                    IconButton(onClick = {
+                        if (index in episodes.indices) {
+                            episodes = episodes.toMutableList().also { it.removeAt(index) }
+                        }
+                    }) {
                         Icon(Icons.Filled.Delete, "Remover", tint = Color(0xFFFF453A))
                     }
                 }
-                EpisodeEditor(ep) { copy -> episodes = episodes.toMutableList().also { it[index] = copy } }
+                EpisodeEditor(ep) { copy ->
+                    if (index in episodes.indices) {
+                        episodes = episodes.toMutableList().also { it[index] = copy }
+                    }
+                }
             }
         }
 
         item {
             Button(
                 onClick = {
-                    val movie = initial.copy(
-                        title = title.trim().ifBlank { "Sem título" },
-                        imageUrl = imageUrl.trim(),
-                        trailerUrl = trailerUrl.trim(),
-                        description = description.trim(),
-                        year = year.trim(),
-                        genre = genre.trim(),
-                        country = country.trim(),
-                        rating = rating.trim(),
-                        resolution = resolution.trim().ifBlank { "FHD" },
-                        videoUrls = directUrls.lines().map { it.trim() }.filter { it.isNotBlank() },
-                        audioUrls = audioUrls.lines().map { it.trim() }.filter { it.isNotBlank() },
-                        subtitleUrls = subtitleUrls.lines().map { it.trim() }.filter { it.isNotBlank() },
-                        magnetUri = magnet.trim().ifBlank { null },
-                        torrentUrl = torrent.trim().ifBlank { null },
-                        episodes = episodes,
-                        isDubbed = dubbed,
-                        isSubtitled = subtitled,
-                        isNew = newBadge,
-                        section = section.ifBlank { "Em Alta" },
-                        pageName = pageName.ifBlank { "Home" },
-                    )
-                    onSave(movie, section.ifBlank { "Em Alta" }, pageName.ifBlank { "Home" })
+                    val m = buildUpdatedMovie()
+                    onSave(m, m.section, m.pageName)
                 },
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = RedNetflix),
-                modifier = Modifier.fillMaxWidth().height(54.dp).padding(top = 6.dp),
+                modifier = Modifier.fillMaxWidth().height(54.dp),
             ) {
-                Text("Salvar Título", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text("Salvar Alterações", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
         }
         item { Spacer(Modifier.height(30.dp)) }
+    }
+
+    val tid = initial.tmdbId
+    if (mediaPickerTab != null && tid != null) {
+        TmdbMediaPickerSheet(
+            repo = repo,
+            mediaType = if (initial.mediaType == "tv" || seasonNumbers.isNotEmpty()) "tv" else "movie",
+            tmdbId = tid,
+            initialTab = mediaPickerTab ?: MediaTab.Poster,
+            title = title.ifBlank { initial.title },
+            onPickPoster = { imageUrl = it },
+            onPickLogo = { logoUrl = it },
+            onPickBackdrop = { backdropUrl = it },
+            onDismiss = { mediaPickerTab = null },
+        )
     }
 }
 
@@ -1787,8 +2023,8 @@ private fun AdminMovieFormView(
 private fun EpisodeEditor(ep: Episode, onChange: (Episode) -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AdminField(ep.season.toString(), { v -> onChange(ep.copy(season = v.toIntOrNull() ?: 1)) }, "Temp.", modifier = Modifier.weight(1f))
-            AdminField(ep.number.toString(), { v -> onChange(ep.copy(number = v.toIntOrNull() ?: 1)) }, "Ep.", modifier = Modifier.weight(1f))
+            AdminField(ep.season.toString(), { v -> onChange(ep.copy(season = v.toIntOrNull()?.coerceAtLeast(1) ?: 1)) }, "Temp.", modifier = Modifier.weight(1f))
+            AdminField(ep.number.toString(), { v -> onChange(ep.copy(number = v.toIntOrNull()?.coerceAtLeast(1) ?: 1)) }, "Ep.", modifier = Modifier.weight(1f))
             AdminField(ep.duration, { v -> onChange(ep.copy(duration = v)) }, "Dur.", modifier = Modifier.weight(1f))
         }
         AdminField(ep.title, { onChange(ep.copy(title = it)) }, "Título do episódio")

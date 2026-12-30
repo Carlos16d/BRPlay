@@ -63,7 +63,7 @@ import com.example.mynative.brplay.ui.screens.LoginScreen
 import com.example.mynative.brplay.ui.screens.NewsScreen
 import com.example.mynative.brplay.ui.screens.ProfileScreen
 import com.example.mynative.brplay.ui.screens.ProfilesScreen
-import com.example.mynative.brplay.ui.screens.SearchScreen
+import com.example.mynative.brplay.ui.screens.SearchOverlay
 import com.example.mynative.brplay.ui.theme.BRPlayTheme
 import com.example.mynative.brplay.ui.theme.LocalBrPlayPalette
 import kotlinx.coroutines.delay
@@ -151,6 +151,7 @@ private fun AppRoot() {
         val palette = LocalBrPlayPalette.current
         var route by remember { mutableStateOf<Route>(Route.Login) }
         var tab by remember { mutableStateOf(DockTab.Home) }
+        var searchOpen by remember { mutableStateOf(false) }
         var dockCompact by remember { mutableStateOf(false) }
         var categoriesOpen by remember { mutableStateOf(false) }
         var detail by remember { mutableStateOf<Movie?>(null) }
@@ -164,8 +165,36 @@ private fun AppRoot() {
         LaunchedEffect(Unit) { repo.ensureDefaults() }
         LaunchedEffect(tab) { dockCompact = false }
         LaunchedEffect(query) {
-            delay(300)
+            delay(280)
             tmdbResults = if (query.trim().length >= 2) repo.searchTmdb(query.trim()) else emptyList()
+        }
+
+        val createProfile: (String, String) -> Unit = { name, uri ->
+            scope.launch {
+                val next = (profiles.maxOfOrNull { it.id } ?: 0L) + 1L
+                val created = Profile(
+                    id = next,
+                    name = name.ifBlank { "Perfil $next" },
+                    avatar = uri,
+                    colorIndex = (next % 4).toInt(),
+                )
+                repo.upsertProfile(created)
+                repo.setActiveProfile(next)
+            }
+        }
+        val updateProfile: (Profile) -> Unit = { updated ->
+            scope.launch { repo.upsertProfile(updated) }
+        }
+        val deleteProfile: (Long) -> Unit = { id ->
+            scope.launch {
+                if (profiles.size > 1) {
+                    repo.deleteProfile(id)
+                    if (activeId == id) {
+                        val fallback = profiles.firstOrNull { it.id != id }?.id
+                        repo.setActiveProfile(fallback)
+                    }
+                }
+            }
         }
 
         val openMovie: (Movie) -> Unit = { detail = it }
@@ -177,8 +206,8 @@ private fun AppRoot() {
             AnimatedContent(
                 targetState = route,
                 transitionSpec = {
-                    (fadeIn(tween(260)) + scaleIn(initialScale = 0.97f, animationSpec = spring(dampingRatio = 0.85f, stiffness = 360f)))
-                        .togetherWith(fadeOut(tween(180)) + scaleOut(targetScale = 1.03f, animationSpec = tween(180)))
+                    (fadeIn(tween(240)) + scaleIn(initialScale = 0.98f, animationSpec = spring(dampingRatio = 0.86f, stiffness = 360f)))
+                        .togetherWith(fadeOut(tween(160)) + scaleOut(targetScale = 1.02f, animationSpec = tween(160)))
                 },
                 label = "routeAnim",
             ) { currentRoute ->
@@ -191,26 +220,14 @@ private fun AppRoot() {
                             scope.launch {
                                 repo.setActiveProfile(profile.id)
                                 tab = DockTab.Home
+                                searchOpen = false
                                 dockCompact = false
                                 route = Route.Main
                             }
                         },
-                        onNewAvatar = { uri ->
-                            scope.launch {
-                                val next = (profiles.maxOfOrNull { it.id } ?: 0L) + 1L
-                                val created = Profile(
-                                    id = next,
-                                    name = "Perfil $next",
-                                    avatar = uri,
-                                    colorIndex = (next % 4).toInt(),
-                                )
-                                repo.saveProfiles(profiles + created)
-                                repo.setActiveProfile(next)
-                                tab = DockTab.Home
-                                route = Route.Main
-                            }
-                        },
-                        onManage = { route = Route.Admin },
+                        onNewProfile = createProfile,
+                        onUpdateProfile = updateProfile,
+                        onDeleteProfile = deleteProfile,
                     )
                     Route.Admin -> AdminScreen(
                         repo = repo,
@@ -221,6 +238,8 @@ private fun AppRoot() {
                         onSaveBanner = { banner -> scope.launch { repo.setBanner(banner) } },
                         onSavePages = { list -> scope.launch { repo.setPages(list) } },
                         onSaveProfiles = { list -> scope.launch { repo.saveProfiles(list) } },
+                        onUpdateProfile = updateProfile,
+                        onDeleteProfile = deleteProfile,
                         onSave = { movie, section, pageName ->
                             scope.launch { repo.saveMovie(movie, section, pageName) }
                         },
@@ -230,7 +249,7 @@ private fun AppRoot() {
                     Route.Main -> {
                         val mainBackdrop = rememberLiquidBackdropState()
                         Box(Modifier.fillMaxSize().background(palette.bg)) {
-                            // 1) SINGLE GPU recording pass per frame -> buttery smooth scrolling!
+                            // 1) SINGLE GPU recording pass per frame -> buttery smooth 60-120fps!
                             Box(
                                 Modifier
                                     .fillMaxSize()
@@ -240,15 +259,15 @@ private fun AppRoot() {
                                     AnimatedContent(
                                         targetState = tab,
                                         transitionSpec = {
-                                            (fadeIn(tween(220)) + slideInVertically(
+                                            (fadeIn(tween(210)) + slideInVertically(
                                                 animationSpec = spring(dampingRatio = 0.86f, stiffness = 400f),
                                                 initialOffsetY = { it / 32 },
-                                            )) togetherWith fadeOut(tween(150))
+                                            )) togetherWith fadeOut(tween(140))
                                         },
                                         label = "tabAnim",
                                     ) { activeTab ->
                                         when (activeTab) {
-                                            DockTab.Home -> HomeScreen(
+                                            DockTab.Home, DockTab.Search -> HomeScreen(
                                                 data = appData,
                                                 glassOpacity = glassOpacity,
                                                 onOpen = openMovie,
@@ -264,14 +283,6 @@ private fun AppRoot() {
                                                 onPlay = playMovie,
                                                 onCompactChange = { dockCompact = it },
                                             )
-                                            DockTab.Search -> SearchScreen(
-                                                query = query,
-                                                glassOpacity = glassOpacity,
-                                                localResults = allMovies.filter { it.title.contains(query, true) },
-                                                tmdbResults = tmdbResults,
-                                                onQuery = { query = it },
-                                                onOpen = openMovie,
-                                            )
                                             DockTab.Profile -> ProfileScreen(
                                                 profile = activeProfile,
                                                 profiles = profiles,
@@ -280,6 +291,10 @@ private fun AppRoot() {
                                                 glassOpacity = glassOpacity,
                                                 onChangeTheme = { mode -> scope.launch { repo.setThemeMode(mode) } },
                                                 onChangeGlassOpacity = { value -> scope.launch { repo.setGlass(value) } },
+                                                onSelectProfile = { p -> scope.launch { repo.setActiveProfile(p.id) } },
+                                                onCreateProfile = createProfile,
+                                                onUpdateProfile = updateProfile,
+                                                onDeleteProfile = deleteProfile,
                                                 onSwitch = { route = Route.Profiles },
                                                 onLogout = {
                                                     scope.launch {
@@ -295,18 +310,41 @@ private fun AppRoot() {
                                 }
                             }
 
-                            // 2) Small crisp blurred strip strictly behind status bar icons!
+                            // 2) Progressive feathered top blur (intense at top, softly dissolves downward!)
                             StatusBarBlurStrip(
                                 backdrop = mainBackdrop,
                                 modifier = Modifier.align(Alignment.TopCenter),
                             )
 
-                            // 3) Floating Liquid Glass Dock (ONLY place with profile avatar face!)
+                            // 3) Inline frosted Search Overlay (keeps current screen blurred + auto-opens keyboard!)
+                            SearchOverlay(
+                                visible = searchOpen,
+                                query = query,
+                                glassOpacity = glassOpacity,
+                                backdrop = mainBackdrop,
+                                localResults = allMovies.filter { it.title.contains(query, true) },
+                                tmdbResults = tmdbResults,
+                                onQuery = { query = it },
+                                onOpen = { movie ->
+                                    searchOpen = false
+                                    openMovie(movie)
+                                },
+                                onDismiss = { searchOpen = false },
+                            )
+
+                            // 4) SINGLE unified Liquid Glass Dock (Início · Novidades · Buscar · Perfil)
                             DockBar(
                                 active = tab,
+                                searchOpen = searchOpen,
                                 onChange = { next ->
-                                    dockCompact = false
-                                    tab = next
+                                    if (next == DockTab.Search) {
+                                        searchOpen = !searchOpen
+                                        dockCompact = false
+                                    } else {
+                                        searchOpen = false
+                                        dockCompact = false
+                                        tab = next
+                                    }
                                 },
                                 icons = mapOf(
                                     DockTab.Home to Icons.Filled.Home,
@@ -316,7 +354,7 @@ private fun AppRoot() {
                                 ),
                                 glassOpacity = glassOpacity,
                                 compact = dockCompact,
-                                hidden = categoriesOpen,
+                                hidden = categoriesOpen || searchOpen,
                                 avatar = activeProfile?.avatar,
                                 avatarColorIndex = activeProfile?.colorIndex ?: 0,
                                 backdrop = mainBackdrop,

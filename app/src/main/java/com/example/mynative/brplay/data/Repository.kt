@@ -58,6 +58,12 @@ class CatalogRepository(context: Context) {
         list.map { ProfileEntity(it.id, json.encodeToString(Profile.serializer(), it)) }
     )
 
+    suspend fun upsertProfile(profile: Profile) = dao.upsertProfiles(
+        listOf(ProfileEntity(profile.id, json.encodeToString(Profile.serializer(), profile)))
+    )
+
+    suspend fun deleteProfile(id: Long) = dao.deleteProfile(id)
+
     suspend fun saveMovie(movie: Movie, section: String, pageName: String = movie.pageName) {
         val id = movie.id ?: "${pageName}-${section}-${movie.title.trim().lowercase().hashCode()}"
         val saved = movie.copy(id = id, section = section, pageName = pageName)
@@ -89,13 +95,11 @@ class CatalogRepository(context: Context) {
         }.getOrDefault(emptyList())
     }
 
-    suspend fun fetchTmdbPosters(mediaType: String, tmdbId: Long): List<TmdbPosterOption> {
-        if (BuildConfig.TMDB_API_KEY.isBlank() || tmdbId <= 0L) return emptyList()
+    suspend fun fetchTmdbMediaImages(mediaType: String, tmdbId: Long): TmdbMediaImages {
+        if (BuildConfig.TMDB_API_KEY.isBlank() || tmdbId <= 0L) return TmdbMediaImages()
         val safeType = if (mediaType == "tv") "tv" else "movie"
-        return runCatching {
-            val body = api.images(safeType, tmdbId, BuildConfig.TMDB_API_KEY)
-            val resp = json.decodeFromString(TmdbImagesResponse.serializer(), body.string())
-            resp.posters
+        fun mapList(items: List<TmdbImageItem>, toUrl: (String?) -> String?): List<TmdbPosterOption> =
+            items
                 .filter { it.file_path.isNotBlank() }
                 .distinctBy { it.file_path }
                 .sortedWith(
@@ -110,15 +114,27 @@ class CatalogRepository(context: Context) {
                 )
                 .take(48)
                 .mapNotNull { item ->
-                    val url = Tmdb.poster(item.file_path) ?: return@mapNotNull null
+                    val url = toUrl(item.file_path) ?: return@mapNotNull null
                     TmdbPosterOption(
                         url = url,
                         lang = item.iso_639_1?.lowercase() ?: "none",
                         voteAverage = item.vote_average,
                     )
                 }
-        }.getOrDefault(emptyList())
+
+        return runCatching {
+            val body = api.images(safeType, tmdbId, BuildConfig.TMDB_API_KEY)
+            val resp = json.decodeFromString(TmdbImagesResponse.serializer(), body.string())
+            TmdbMediaImages(
+                posters = mapList(resp.posters, Tmdb::poster),
+                logos = mapList(resp.logos, Tmdb::logo),
+                backdrops = mapList(resp.backdrops, Tmdb::backdrop),
+            )
+        }.getOrDefault(TmdbMediaImages())
     }
+
+    suspend fun fetchTmdbPosters(mediaType: String, tmdbId: Long): List<TmdbPosterOption> =
+        fetchTmdbMediaImages(mediaType, tmdbId).posters
 
     suspend fun fetchTmdbDetails(
         mediaType: String,
@@ -152,6 +168,7 @@ class CatalogRepository(context: Context) {
                 title = title,
                 alternativeNames = if (orig.isNotBlank() && orig != title) listOf(orig) else emptyList(),
                 imageUrl = posterUrl.ifBlank { Tmdb.poster(d.poster_path).orEmpty() },
+                backdropUrl = Tmdb.backdrop(d.backdrop_path).orEmpty(),
                 trailerUrl = trailer,
                 genre = d.genres.joinToString(", ") { it.name },
                 rating = if (d.vote_average > 0) String.format("%.1f", d.vote_average) else "",

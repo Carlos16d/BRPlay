@@ -6,17 +6,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,7 +37,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,11 +60,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -83,7 +78,6 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.mynative.brplay.data.AvatarCatalog
 import com.example.mynative.brplay.data.Profile
-import com.example.mynative.brplay.ui.components.GlassSurface
 import com.example.mynative.brplay.ui.theme.LocalBrPlayPalette
 import com.example.mynative.brplay.ui.theme.RedNetflix
 import kotlinx.coroutines.delay
@@ -108,7 +102,7 @@ fun AvatarTile(
 ) {
     val palette = LocalBrPlayPalette.current
     val bg = avatarColors[colorIndex.coerceAtLeast(0) % avatarColors.size]
-    val shape = RoundedCornerShape((size * 0.24f).dp)
+    val shape = RoundedCornerShape((size * 0.22f).dp)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -124,6 +118,12 @@ fun AvatarTile(
                 scaleX = scale
                 scaleY = scale
             }
+            .shadow(
+                elevation = if (borderWhite) 16.dp else 6.dp,
+                shape = shape,
+                ambientColor = Color.Black.copy(alpha = 0.35f),
+                spotColor = Color.Black.copy(alpha = 0.45f),
+            )
             .clip(shape)
             .background(bg)
             .then(
@@ -266,46 +266,181 @@ fun LoginScreen(onLogin: () -> Unit) {
 }
 
 /**
- * Authentic Netflix profile selection screen supporting all 3 BRPlay themes:
- * - Balanced grid with staggered spring entrance
- * - Snug, centered Liquid Glass action pills
- * - Signature Netflix launch animation: selected avatar glides straight from its real
- *   screen coordinates to dead center, expands with glowing arc + spinner, then glides
- *   smoothly downward into the floating dock's Profile tab.
+ * Reusable Profile Editor Modal Sheet:
+ * - Rename profile
+ * - Choose ANY avatar face from AvatarCatalog
+ * - Save changes OR delete profile (keeps at least 1 profile)
+ */
+@Composable
+fun ProfileEditorSheet(
+    profile: Profile,
+    canDelete: Boolean,
+    onSave: (Profile) -> Unit,
+    onDelete: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalBrPlayPalette.current
+    var name by remember(profile.id) { mutableStateOf(profile.name) }
+    var selectedAvatar by remember(profile.id) { mutableStateOf(profile.avatar) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.surface,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text("Editar Perfil", color = palette.textHigh, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
+
+            AvatarTile(
+                avatar = selectedAvatar,
+                colorIndex = profile.colorIndex,
+                name = name,
+                size = 92,
+                borderWhite = true,
+            )
+
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("Nome do perfil") },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = palette.accent,
+                    unfocusedBorderColor = palette.divider,
+                    focusedContainerColor = palette.inputBg,
+                    unfocusedContainerColor = palette.inputBg,
+                    focusedTextColor = palette.textHigh,
+                    unfocusedTextColor = palette.textHigh,
+                    focusedLabelColor = palette.accent,
+                    unfocusedLabelColor = palette.textMid,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Text(
+                "Escolha o rosto do avatar",
+                color = palette.textMid,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.Start),
+            )
+
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(4),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth().height(260.dp),
+            ) {
+                items(AvatarCatalog.avatars, key = { it.order }) { avatar ->
+                    val active = selectedAvatar == avatar.assetUri
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        AvatarTile(
+                            avatar = avatar.assetUri,
+                            colorIndex = avatar.order % 4,
+                            name = avatar.name,
+                            size = 64,
+                            borderWhite = active,
+                            onClick = { selectedAvatar = avatar.assetUri },
+                        )
+                        Text(
+                            avatar.name,
+                            color = if (active) palette.accent else palette.textMid,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 3.dp),
+                        )
+                    }
+                }
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (canDelete) {
+                    Button(
+                        onClick = {
+                            onDelete(profile.id)
+                            onDismiss()
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF453A).copy(alpha = 0.16f)),
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Icon(Icons.Filled.Delete, null, tint = Color(0xFFFF453A), modifier = Modifier.size(18.dp))
+                        Text("Excluir", color = Color(0xFFFF453A), fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
+                    }
+                }
+                Button(
+                    onClick = {
+                        val updated = profile.copy(
+                            name = name.trim().ifBlank { profile.name },
+                            avatar = selectedAvatar,
+                        )
+                        onSave(updated)
+                        onDismiss()
+                    },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                    modifier = Modifier.weight(1.4f).height(48.dp),
+                ) {
+                    Text("Salvar", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Clean authentic Netflix profile selector:
+ * - Top bar with BRPlay centered + "Editar" / "Concluir" right button
+ * - In Edit Mode, every avatar shows a pencil overlay; tapping opens ProfileEditorSheet
+ *   to rename, choose any avatar face, or delete the profile
+ * - Iconic smooth Netflix launch animation:
+ *   other profiles fade away -> tapped avatar glides smoothly to dead center & expands ->
+ *   minimalist spinner appears underneath -> clean zoom-fade into Home
  */
 @Composable
 fun ProfilesScreen(
     profiles: List<Profile>,
     glassOpacity: Int = 26,
     onPick: (Profile) -> Unit,
-    onNewAvatar: (String) -> Unit,
-    onManage: () -> Unit,
+    onNewProfile: (String, String) -> Unit,
+    onUpdateProfile: (Profile) -> Unit,
+    onDeleteProfile: (Long) -> Unit,
 ) {
     val palette = LocalBrPlayPalette.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    var picker by remember { mutableStateOf(false) }
+
+    var editMode by remember { mutableStateOf(false) }
+    var editingProfile by remember { mutableStateOf<Profile?>(null) }
+    var creatingNew by remember { mutableStateOf(false) }
     var visible by remember { mutableStateOf(false) }
 
     val tileCenters = remember { mutableStateMapOf<Long, Offset>() }
     var launchingProfile by remember { mutableStateOf<Profile?>(null) }
-    var launchPhase by remember { mutableIntStateOf(0) } // 0=idle, 1=glide+center, 2=drop+enter
+    var launchPhase by remember { mutableIntStateOf(0) } // 0=idle, 1=center+spin, 2=enter
 
     val animX = remember { Animatable(0f) }
     val animY = remember { Animatable(0f) }
     val animScale = remember { Animatable(1f) }
     val animAlpha = remember { Animatable(1f) }
-    val backdropFade = remember { Animatable(0f) }
+    val dimAlpha = remember { Animatable(0f) }
 
-    val gridAlpha by animateFloatAsState(
+    val othersAlpha by animateFloatAsState(
         targetValue = if (launchingProfile != null) 0f else 1f,
-        animationSpec = tween(250, easing = FastOutSlowInEasing),
-        label = "gridFadeOut",
-    )
-    val gridScale by animateFloatAsState(
-        targetValue = if (launchingProfile != null) 0.90f else 1f,
-        animationSpec = tween(280, easing = FastOutSlowInEasing),
-        label = "gridScaleOut",
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "othersFade",
     )
 
     LaunchedEffect(Unit) { visible = true }
@@ -317,7 +452,7 @@ fun ProfilesScreen(
     ) {
         val rootWidthPx = with(density) { maxWidth.toPx() }
         val rootHeightPx = with(density) { maxHeight.toPx() }
-        val baseSizeDp = 122
+        val baseSizeDp = 118
         val baseSizePx = with(density) { baseSizeDp.dp.toPx() }
 
         fun triggerNetflixLaunch(profile: Profile) {
@@ -330,61 +465,89 @@ fun ProfilesScreen(
                 animY.snapTo(origin.y)
                 animScale.snapTo(1f)
                 animAlpha.snapTo(1f)
-                backdropFade.snapTo(0f)
+                dimAlpha.snapTo(0f)
 
                 val centerX = rootWidthPx / 2f
-                val centerY = rootHeightPx / 2f - with(density) { 28.dp.toPx() }
-                val targetScale = (with(density) { 190.dp.toPx() } / baseSizePx).coerceIn(1.3f, 1.85f)
+                val centerY = rootHeightPx / 2f - with(density) { 26.dp.toPx() }
+                val targetScale = (with(density) { 174.dp.toPx() } / baseSizePx).coerceIn(1.25f, 1.65f)
 
-                // Phase 1: Smoothly glide & enlarge straight to dead center with ambient glow
-                launch { backdropFade.animateTo(1f, tween(340)) }
-                launch { animX.animateTo(centerX, spring(dampingRatio = 0.72f, stiffness = 205f)) }
-                launch { animY.animateTo(centerY, spring(dampingRatio = 0.72f, stiffness = 205f)) }
-                animScale.animateTo(targetScale, spring(dampingRatio = 0.65f, stiffness = 195f))
+                // Phase 1: Pure Netflix glide straight to dead center + gentle expansion
+                launch { dimAlpha.animateTo(1f, tween(280)) }
+                launch { animX.animateTo(centerX, spring(dampingRatio = 0.80f, stiffness = 240f)) }
+                launch { animY.animateTo(centerY, spring(dampingRatio = 0.80f, stiffness = 240f)) }
+                animScale.animateTo(targetScale, spring(dampingRatio = 0.78f, stiffness = 240f))
 
-                // Authentic Netflix pause at center
-                delay(580)
+                // Brief clean loading beat
+                delay(460)
 
-                // Phase 2: Shrink & glide smoothly downward toward the Profile tab in the dock
+                // Phase 2: Subtle zoom-fade directly into Home
                 launchPhase = 2
-                launch { backdropFade.animateTo(0f, tween(320)) }
-                launch { animX.animateTo(rootWidthPx - with(density) { 126.dp.toPx() }, tween(360, easing = FastOutSlowInEasing)) }
-                launch { animY.animateTo(rootHeightPx - with(density) { 54.dp.toPx() }, tween(360, easing = FastOutSlowInEasing)) }
-                launch { animScale.animateTo(0.20f, tween(360, easing = FastOutSlowInEasing)) }
-                animAlpha.animateTo(0f, tween(320, easing = LinearEasing))
+                launch { animScale.animateTo(targetScale * 1.18f, tween(260, easing = FastOutSlowInEasing)) }
+                launch { animAlpha.animateTo(0f, tween(240, easing = LinearEasing)) }
+                dimAlpha.animateTo(0f, tween(240))
 
                 onPick(profile)
             }
         }
 
+        // Top Bar with centered BRPlay & right "Editar" / "Concluir"
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp)
+                .graphicsLayer { alpha = othersAlpha },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Spacer(Modifier.size(64.dp))
+            Text(
+                "BRPlay",
+                color = RedNetflix,
+                fontSize = 25.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = (-0.6).sp,
+            )
+            Box(
+                Modifier
+                    .clip(CircleShape)
+                    .clickable { editMode = !editMode }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Text(
+                    if (editMode) "Concluir" else "Editar",
+                    color = if (editMode) palette.accent else palette.textHigh,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+
+        // Centered Profile Grid
         Column(
             Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 20.dp)
-                .graphicsLayer {
-                    alpha = gridAlpha
-                    scaleX = gridScale
-                    scaleY = gridScale
-                },
+                .padding(horizontal = 24.dp)
+                .graphicsLayer { alpha = othersAlpha },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
             Text(
-                "BRPlay",
-                color = RedNetflix,
-                fontSize = 27.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = (-0.6).sp,
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Quem está assistindo?",
+                if (editMode) "Gerenciar Perfis" else "Quem está assistindo?",
                 color = palette.textHigh,
-                fontSize = 28.sp,
+                fontSize = 26.sp,
                 fontWeight = FontWeight.ExtraBold,
             )
-            Spacer(Modifier.height(38.dp))
+            if (editMode) {
+                Text(
+                    "Toque em um perfil para editar nome, avatar ou excluir",
+                    color = palette.textMid,
+                    fontSize = 13.5.sp,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+            Spacer(Modifier.height(34.dp))
 
             val chunks = profiles.chunked(2)
             Column(
@@ -393,17 +556,17 @@ fun ProfilesScreen(
             ) {
                 chunks.forEachIndexed { rowIdx, rowItems ->
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(28.dp),
+                        horizontalArrangement = Arrangement.spacedBy(26.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         rowItems.forEachIndexed { colIdx, p ->
                             val idx = rowIdx * 2 + colIdx
                             AnimatedVisibility(
                                 visible = visible,
-                                enter = fadeIn(tween(340, delayMillis = idx * 75)) +
+                                enter = fadeIn(tween(300, delayMillis = idx * 65)) +
                                     scaleIn(
-                                        initialScale = 0.78f,
-                                        animationSpec = spring(dampingRatio = 0.65f, stiffness = 320f),
+                                        initialScale = 0.84f,
+                                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 340f),
                                     ),
                             ) {
                                 Column(
@@ -416,17 +579,43 @@ fun ProfilesScreen(
                                         )
                                     },
                                 ) {
-                                    AvatarTile(
-                                        avatar = p.avatar,
-                                        colorIndex = p.colorIndex,
-                                        name = p.name,
-                                        size = baseSizeDp,
-                                        onClick = { triggerNetflixLaunch(p) },
-                                    )
+                                    Box(contentAlignment = Alignment.Center) {
+                                        AvatarTile(
+                                            avatar = p.avatar,
+                                            colorIndex = p.colorIndex,
+                                            name = p.name,
+                                            size = baseSizeDp,
+                                            onClick = {
+                                                if (editMode) editingProfile = p
+                                                else triggerNetflixLaunch(p)
+                                            },
+                                        )
+                                        if (editMode) {
+                                            Box(
+                                                Modifier
+                                                    .size(baseSizeDp.dp)
+                                                    .clip(RoundedCornerShape((baseSizeDp * 0.22f).dp))
+                                                    .background(Color.Black.copy(alpha = 0.52f))
+                                                    .clickable { editingProfile = p },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Box(
+                                                    Modifier
+                                                        .size(44.dp)
+                                                        .clip(CircleShape)
+                                                        .border(1.6.dp, Color.White, CircleShape)
+                                                        .background(Color.Black.copy(alpha = 0.45f)),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(Icons.Filled.Edit, "Editar", tint = Color.White, modifier = Modifier.size(21.dp))
+                                                }
+                                            }
+                                        }
+                                    }
                                     Text(
                                         p.name,
                                         color = palette.textHigh,
-                                        fontSize = 16.sp,
+                                        fontSize = 15.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -436,95 +625,39 @@ fun ProfilesScreen(
                             }
                         }
 
-                        if (rowIdx == chunks.lastIndex && rowItems.size == 1 && profiles.size < 4) {
-                            AddProfileTile(size = baseSizeDp, glassOpacity = glassOpacity) { picker = true }
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(34.dp))
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (profiles.size < 4 && profiles.size % 2 == 0) {
-                    GlassSurface(
-                        modifier = Modifier
-                            .height(46.dp)
-                            .clickable { picker = true },
-                        shape = CircleShape,
-                        cornerRadius = 23.dp,
-                        glassOpacity = glassOpacity,
-                        backdrop = null,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 24.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(Icons.Filled.Add, "Novo perfil", tint = palette.textHigh, modifier = Modifier.size(19.dp))
-                            Text("Novo Perfil", color = palette.textHigh, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        if (rowIdx == chunks.lastIndex && rowItems.size == 1 && profiles.size < 5) {
+                            AddProfileTile(size = baseSizeDp) { creatingNew = true }
                         }
                     }
                 }
 
-                GlassSurface(
-                    modifier = Modifier
-                        .height(46.dp)
-                        .clickable(onClick = onManage),
-                    shape = CircleShape,
-                    cornerRadius = 23.dp,
-                    glassOpacity = glassOpacity,
-                    backdrop = null,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 24.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(Icons.Filled.Settings, "Gerenciar", tint = palette.textHigh, modifier = Modifier.size(18.dp))
-                        Text("Gerenciar Perfis", color = palette.textHigh, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    }
+                if (profiles.size < 5 && (profiles.isEmpty() || profiles.size % 2 == 0)) {
+                    Spacer(Modifier.height(4.dp))
+                    AddProfileTile(size = baseSizeDp) { creatingNew = true }
                 }
             }
         }
 
-        // Authentic Netflix Expand-to-Center Launch Overlay
+        // Clean authentic Netflix expand-to-center overlay (minimalist spinner below, NO ring on face!)
         launchingProfile?.let { profile ->
-            val infinite = rememberInfiniteTransition(label = "netflixLaunchFx")
-            val pulseScale by infinite.animateFloat(
-                initialValue = 1f,
-                targetValue = 1.05f,
-                animationSpec = infiniteRepeatable(tween(720), RepeatMode.Reverse),
-                label = "pulseVal",
-            )
-            val ringAngle by infinite.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing)),
-                label = "ringAngle",
-            )
-
             Box(Modifier.fillMaxSize()) {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(palette.bg.copy(alpha = backdropFade.value * 0.96f)),
+                        .background(palette.bg.copy(alpha = dimAlpha.value)),
                 )
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = backdropFade.value }
+                        .graphicsLayer { alpha = dimAlpha.value }
                         .background(
                             Brush.radialGradient(
                                 colors = listOf(
-                                    RedNetflix.copy(alpha = if (palette.isLight) 0.16f else 0.34f),
+                                    RedNetflix.copy(alpha = if (palette.isLight) 0.08f else 0.16f),
                                     Color.Transparent,
                                 ),
-                                center = Offset(rootWidthPx / 2f, rootHeightPx / 2f - 60f),
-                                radius = rootWidthPx * 0.72f,
+                                center = Offset(rootWidthPx / 2f, rootHeightPx / 2f - 40f),
+                                radius = rootWidthPx * 0.62f,
                             )
                         ),
                 )
@@ -539,54 +672,35 @@ fun ProfilesScreen(
                         }
                         .size(baseSizeDp.dp)
                         .graphicsLayer {
-                            val p = if (launchPhase == 1) pulseScale else 1f
-                            scaleX = animScale.value * p
-                            scaleY = animScale.value * p
+                            scaleX = animScale.value
+                            scaleY = animScale.value
                             alpha = animAlpha.value
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (launchPhase == 1) {
-                        Canvas(Modifier.fillMaxSize().graphicsLayer { scaleX = 1.18f; scaleY = 1.18f }) {
-                            drawArc(
-                                color = RedNetflix.copy(alpha = 0.88f),
-                                startAngle = ringAngle,
-                                sweepAngle = 92f,
-                                useCenter = false,
-                                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
-                            )
-                        }
-                    }
                     AvatarTile(
                         avatar = profile.avatar,
                         colorIndex = profile.colorIndex,
                         name = profile.name,
                         size = baseSizeDp,
-                        borderWhite = launchPhase == 1,
+                        borderWhite = true,
                     )
                 }
 
                 AnimatedVisibility(
                     visible = launchPhase == 1,
-                    enter = fadeIn(tween(260, delayMillis = 120)),
-                    exit = fadeOut(tween(180)),
+                    enter = fadeIn(tween(220, delayMillis = 120)),
+                    exit = fadeOut(tween(150)),
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .padding(top = 258.dp),
+                        .padding(top = 248.dp),
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            profile.name,
-                            color = palette.textHigh,
-                            fontSize = 25.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                        )
-                        Spacer(Modifier.height(14.dp))
                         CircularProgressIndicator(
                             color = RedNetflix,
                             trackColor = palette.divider,
-                            strokeWidth = 3.dp,
-                            modifier = Modifier.size(32.dp),
+                            strokeWidth = 3.2.dp,
+                            modifier = Modifier.size(34.dp),
                         )
                     }
                 }
@@ -594,65 +708,53 @@ fun ProfilesScreen(
         }
     }
 
-    if (picker) {
-        ModalBottomSheet(
-            onDismissRequest = { picker = false },
-            sheetState = rememberModalBottomSheetState(true),
-            containerColor = palette.surface,
-        ) {
-            Text(
-                "Escolha um avatar",
-                color = palette.textHigh,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-            )
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.height(500.dp).padding(horizontal = 18.dp),
-            ) {
-                items(AvatarCatalog.avatars, key = { it.order }) { avatar ->
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        AvatarTile(avatar.assetUri, avatar.order % 4, avatar.name, size = 80) {
-                            onNewAvatar(avatar.assetUri)
-                            picker = false
-                        }
-                        Text(
-                            avatar.name,
-                            color = palette.textHigh,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                }
-            }
-        }
+    editingProfile?.let { target ->
+        ProfileEditorSheet(
+            profile = target,
+            canDelete = profiles.size > 1,
+            onSave = onUpdateProfile,
+            onDelete = onDeleteProfile,
+            onDismiss = { editingProfile = null },
+        )
+    }
+
+    if (creatingNew) {
+        val nextId = (profiles.maxOfOrNull { it.id } ?: 0L) + 1L
+        val draft = Profile(
+            id = nextId,
+            name = "Perfil $nextId",
+            avatar = AvatarCatalog.avatars.firstOrNull()?.assetUri ?: "🍿",
+            colorIndex = (nextId % 4).toInt(),
+        )
+        ProfileEditorSheet(
+            profile = draft,
+            canDelete = false,
+            onSave = { created -> onNewProfile(created.name, created.avatar) },
+            onDelete = {},
+            onDismiss = { creatingNew = false },
+        )
     }
 }
 
 @Composable
-private fun AddProfileTile(size: Int, glassOpacity: Int, onClick: () -> Unit) {
+private fun AddProfileTile(size: Int, onClick: () -> Unit) {
     val palette = LocalBrPlayPalette.current
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        GlassSurface(
+        Box(
             modifier = Modifier
                 .size(size.dp)
+                .clip(RoundedCornerShape((size * 0.22f).dp))
+                .background(palette.card)
+                .border(1.dp, palette.divider, RoundedCornerShape((size * 0.22f).dp))
                 .clickable(onClick = onClick),
-            shape = RoundedCornerShape((size * 0.24f).dp),
-            cornerRadius = (size * 0.24f).dp,
-            glassOpacity = glassOpacity,
-            backdrop = null,
+            contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Filled.Add, "Criar", tint = palette.textHigh, modifier = Modifier.size(42.dp))
+            Icon(Icons.Filled.Add, "Criar", tint = palette.textHigh, modifier = Modifier.size(38.dp))
         }
         Text(
-            "Novo",
+            "Adicionar",
             color = palette.textMid,
-            fontSize = 16.sp,
+            fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(top = 10.dp),
         )

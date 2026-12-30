@@ -37,6 +37,7 @@ data class TmdbImageItem(
 data class TmdbImagesResponse(
     val posters: List<TmdbImageItem> = emptyList(),
     val backdrops: List<TmdbImageItem> = emptyList(),
+    val logos: List<TmdbImageItem> = emptyList(),
 )
 
 @Serializable
@@ -142,6 +143,12 @@ object Tmdb {
     fun poster(path: String?): String? =
         if (path.isNullOrBlank()) null else "https://image.tmdb.org/t/p/w500$path"
 
+    fun backdrop(path: String?): String? =
+        if (path.isNullOrBlank()) null else "https://image.tmdb.org/t/p/w780$path"
+
+    fun logo(path: String?): String? =
+        if (path.isNullOrBlank()) null else "https://image.tmdb.org/t/p/w500$path"
+
     fun still(path: String?): String? =
         if (path.isNullOrBlank()) null else "https://image.tmdb.org/t/p/w500$path"
 
@@ -169,6 +176,7 @@ object Tmdb {
             title = (item.title ?: item.name ?: "Sem título").trim(),
             alternativeNames = listOfNotNull((item.original_title ?: item.original_name)?.takeIf { it.isNotBlank() }),
             imageUrl = poster(item.poster_path) ?: "",
+            backdropUrl = backdrop(item.backdrop_path) ?: "",
             description = item.overview,
             year = date.takeIf { it.length >= 4 }?.take(4) ?: "",
             rating = if (item.vote_average > 0) String.format("%.1f", item.vote_average) else "",
