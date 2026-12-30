@@ -2,10 +2,25 @@
 
 package com.example.mynative.brplay.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,6 +28,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -20,58 +36,103 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.mynative.brplay.data.AvatarCatalog
 import com.example.mynative.brplay.data.Profile
+import com.example.mynative.brplay.ui.components.GlassSurface
 import com.example.mynative.brplay.ui.theme.RedNetflix
 import com.example.mynative.brplay.ui.theme.TextHigh
 import com.example.mynative.brplay.ui.theme.TextMid
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
-private val avatarColors = listOf(Color(0xFF1B81E6), Color(0xFFE50914), Color(0xFF2B9D47), Color(0xFFE67E22))
+private val avatarColors = listOf(
+    Color(0xFF0A84FF),
+    Color(0xFFE50914),
+    Color(0xFF30D158),
+    Color(0xFFFF9F0A),
+)
 
 @Composable
-fun AvatarTile(avatar: String, colorIndex: Int, name: String, size: Int = 96, onClick: (() -> Unit)? = null) {
-    val bg = avatarColors[colorIndex % avatarColors.size]
+fun AvatarTile(
+    avatar: String,
+    colorIndex: Int,
+    name: String,
+    size: Int = 96,
+    borderWhite: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    val bg = avatarColors[colorIndex.coerceAtLeast(0) % avatarColors.size]
+    val shape = RoundedCornerShape((size * 0.2f).dp)
     Box(
         Modifier
-            .width(size.dp)
-            .aspectRatio(1f)
-            .clip(RoundedCornerShape(20.dp))
+            .size(size.dp)
+            .clip(shape)
             .background(bg)
+            .then(
+                if (borderWhite) {
+                    Modifier.border(2.dp, Color.White.copy(alpha = 0.9f), shape)
+                } else {
+                    Modifier.border(0.75.dp, Color.White.copy(alpha = 0.14f), shape)
+                }
+            )
             .clickable(enabled = onClick != null, onClick = { onClick?.invoke() }),
         contentAlignment = Alignment.Center,
     ) {
-        if (avatar.startsWith("http") || avatar.startsWith("file:///android_asset/") || avatar.endsWith(".webp") || avatar.endsWith(".png") || avatar.endsWith(".jpg")) {
-            AsyncImage(model = avatar, contentDescription = name, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        if (avatar.startsWith("http") ||
+            avatar.startsWith("file:///android_asset/") ||
+            avatar.endsWith(".webp") ||
+            avatar.endsWith(".png") ||
+            avatar.endsWith(".jpg")
+        ) {
+            AsyncImage(
+                model = avatar,
+                contentDescription = name,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
         } else {
-            Text(avatar, fontSize = (size * 0.42).sp)
+            Text(avatar, fontSize = (size * 0.44f).sp)
         }
     }
 }
@@ -80,94 +141,449 @@ fun AvatarTile(avatar: String, colorIndex: Int, name: String, size: Int = 96, on
 fun LoginScreen(onLogin: () -> Unit) {
     var email by remember { mutableStateOf("user@brplay.com") }
     var pass by remember { mutableStateOf("123456") }
-    Column(
-        Modifier.fillMaxSize().background(Color.Black).padding(28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black),
     ) {
-        Text("BRPlay", color = RedNetflix, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold)
-        Text("Entre para continuar assistindo", color = TextMid, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
-        Spacer(Modifier.height(24.dp))
-        OutlinedTextField(
-            value = email, onValueChange = { email = it }, label = { Text("Email") },
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
+        // Subtle ambient Netflix red glow behind OLED login card
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            RedNetflix.copy(alpha = 0.18f),
+                            Color.Transparent,
+                        ),
+                        radius = 780f,
+                    )
+                )
         )
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = pass, onValueChange = { pass = it }, label = { Text("Senha") },
-            visualTransformation = PasswordVisualTransformation(),
-            modifier = Modifier.fillMaxWidth(), singleLine = true,
-        )
-        Spacer(Modifier.height(18.dp))
-        Button(
-            onClick = { if (email.isNotBlank() && pass.length >= 4) onLogin() },
-            modifier = Modifier.fillMaxWidth().height(50.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = RedNetflix),
-        ) { Text("Entrar", fontWeight = FontWeight.Bold, color = Color.White) }
-        Spacer(Modifier.height(14.dp))
-        Text("Criar Conta", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable(onClick = onLogin))
-        Spacer(Modifier.height(8.dp))
-        Text("Esqueceu a senha?", color = TextMid, fontSize = 13.sp)
+
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                "N",
+                color = RedNetflix,
+                fontSize = 72.sp,
+                fontWeight = FontWeight.Black,
+            )
+            Text(
+                "BRPlay",
+                color = Color.White,
+                fontSize = 30.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.8).sp,
+            )
+            Text(
+                "Entre para continuar assistindo",
+                color = TextMid,
+                fontSize = 15.sp,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+            Spacer(Modifier.height(28.dp))
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = { Text("Email") },
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Color(0xFF0A84FF),
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                    focusedContainerColor = Color(0xFF1C1C1E),
+                    unfocusedContainerColor = Color(0xFF1C1C1E),
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            Spacer(Modifier.height(14.dp))
+            OutlinedTextField(
+                value = pass,
+                onValueChange = { pass = it },
+                label = { Text("Senha") },
+                visualTransformation = PasswordVisualTransformation(),
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Color(0xFF0A84FF),
+                    unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                    focusedContainerColor = Color(0xFF1C1C1E),
+                    unfocusedContainerColor = Color(0xFF1C1C1E),
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+            Spacer(Modifier.height(22.dp))
+            Button(
+                onClick = { if (email.isNotBlank() && pass.length >= 4) onLogin() },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(54.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = RedNetflix),
+            ) {
+                Text("Entrar", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Criar Conta",
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+                modifier = Modifier.clickable(onClick = onLogin),
+            )
+        }
     }
 }
 
+/**
+ * Authentic Netflix profile selection screen:
+ * - Centered pure OLED grid with staggered entrance
+ * - Tapping a profile glides and expands its avatar from its real screen position
+ *   to dead center with ambient red glow + spinner, then smoothly drops into Home.
+ */
 @Composable
 fun ProfilesScreen(
     profiles: List<Profile>,
+    glassOpacity: Int = 38,
     onPick: (Profile) -> Unit,
     onCreate: () -> Unit,
     onNewAvatar: (String) -> Unit,
     onManage: () -> Unit,
 ) {
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     var picker by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(Color.Black).padding(20.dp).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Quem está assistindo?", color = TextHigh, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-            IconButton(onClick = onManage) { Icon(Icons.Filled.Settings, "Gerenciar", tint = Color.White) }
+    var visible by remember { mutableStateOf(false) }
+
+    val tileCenters = remember { mutableStateMapOf<Long, Offset>() }
+    var launchingProfile by remember { mutableStateOf<Profile?>(null) }
+    var startCenter by remember { mutableStateOf(Offset.Zero) }
+    var launchPhase by remember { mutableStateOf(0) } // 0=idle, 1=center, 2=drop
+
+    val animX = remember { Animatable(0f) }
+    val animY = remember { Animatable(0f) }
+    val animScale = remember { Animatable(1f) }
+    val animAlpha = remember { Animatable(1f) }
+
+    LaunchedEffect(Unit) { visible = true }
+
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black),
+    ) {
+        val rootWidthPx = with(density) { maxWidth.toPx() }
+        val rootHeightPx = with(density) { maxHeight.toPx() }
+        val baseSizeDp = 122
+        val baseSizePx = with(density) { baseSizeDp.dp.toPx() }
+
+        fun triggerNetflixLaunch(profile: Profile) {
+            if (launchingProfile != null) return
+            val origin = tileCenters[profile.id] ?: Offset(rootWidthPx / 2f, rootHeightPx / 2f)
+            startCenter = origin
+            launchingProfile = profile
+            launchPhase = 1
+            scope.launch {
+                animX.snapTo(origin.x)
+                animY.snapTo(origin.y)
+                animScale.snapTo(1f)
+                animAlpha.snapTo(1f)
+
+                val centerX = rootWidthPx / 2f
+                val centerY = rootHeightPx / 2f - with(density) { 24.dp.toPx() }
+                val targetScale = (with(density) { 188.dp.toPx() } / baseSizePx).coerceIn(1.2f, 1.85f)
+
+                // Phase 1: Glide straight to center while expanding (Netflix feel)
+                launch {
+                    animX.animateTo(centerX, spring(dampingRatio = 0.72f, stiffness = 240f))
+                }
+                launch {
+                    animY.animateTo(centerY, spring(dampingRatio = 0.72f, stiffness = 240f))
+                }
+                animScale.animateTo(targetScale, spring(dampingRatio = 0.68f, stiffness = 230f))
+
+                delay(480)
+
+                // Phase 2: Shrink and drop smoothly toward the bottom dock
+                launchPhase = 2
+                launch {
+                    animX.animateTo(rootWidthPx - with(density) { 112.dp.toPx() }, tween(360, easing = FastOutSlowInEasing))
+                }
+                launch {
+                    animY.animateTo(rootHeightPx - with(density) { 52.dp.toPx() }, tween(360, easing = FastOutSlowInEasing))
+                }
+                launch {
+                    animScale.animateTo(0.22f, tween(360, easing = FastOutSlowInEasing))
+                }
+                animAlpha.animateTo(0f, tween(340, easing = LinearEasing))
+
+                onPick(profile)
+            }
         }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-            modifier = Modifier.padding(top = 28.dp),
+
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 20.dp)
+                .graphicsLayer {
+                    alpha = if (launchingProfile != null) 0f else 1f
+                    scaleX = if (launchingProfile != null) 0.92f else 1f
+                    scaleY = if (launchingProfile != null) 0.92f else 1f
+                },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
-            items(profiles, key = { it.id }) { p ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    AvatarTile(p.avatar, p.colorIndex, p.name) { onPick(p) }
-                    Text(p.name, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            Text(
+                "BRPlay",
+                color = RedNetflix,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = (-0.6).sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "Quem está assistindo?",
+                color = TextHigh,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Spacer(Modifier.height(34.dp))
+
+            val chunks = profiles.chunked(2)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(26.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                chunks.forEachIndexed { rowIdx, rowItems ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(28.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        rowItems.forEachIndexed { colIdx, p ->
+                            val idx = rowIdx * 2 + colIdx
+                            AnimatedVisibility(
+                                visible = visible,
+                                enter = fadeIn(tween(340, delayMillis = idx * 70)) +
+                                    scaleIn(
+                                        initialScale = 0.8f,
+                                        animationSpec = spring(dampingRatio = 0.65f, stiffness = 320f),
+                                    ),
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.onGloballyPositioned { coords ->
+                                        val pos = coords.positionInRoot()
+                                        tileCenters[p.id] = Offset(
+                                            pos.x + coords.size.width / 2f,
+                                            pos.y + (baseSizePx / 2f),
+                                        )
+                                    },
+                                ) {
+                                    AvatarTile(
+                                        avatar = p.avatar,
+                                        colorIndex = p.colorIndex,
+                                        name = p.name,
+                                        size = baseSizeDp,
+                                        onClick = { triggerNetflixLaunch(p) },
+                                    )
+                                    Text(
+                                        p.name,
+                                        color = Color.White,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(top = 10.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        if (rowIdx == chunks.lastIndex && rowItems.size == 1 && profiles.size < 4) {
+                            AddProfileTile(size = baseSizeDp, glassOpacity = glassOpacity) { picker = true }
+                        }
+                    }
+                }
+                if (profiles.size < 4 && (profiles.size % 2 == 0)) {
+                    AddProfileTile(size = baseSizeDp, glassOpacity = glassOpacity) { picker = true }
                 }
             }
-            item {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+
+            Spacer(Modifier.height(40.dp))
+
+            GlassSurface(
+                modifier = Modifier
+                    .height(48.dp)
+                    .clickable(onClick = onManage),
+                shape = CircleShape,
+                glassOpacity = glassOpacity,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Filled.Settings, "Gerenciar", tint = Color.White, modifier = Modifier.size(18.dp))
+                    Text("Gerenciar Perfis", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
+        // Authentic Netflix Expand-to-Center Launch Overlay
+        launchingProfile?.let { profile ->
+            val pulse = rememberInfiniteTransition(label = "netflixPulse")
+            val pulseScale by pulse.animateFloat(
+                initialValue = 1f,
+                targetValue = 1.045f,
+                animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
+                label = "pulseVal",
+            )
+
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
+            ) {
+                // Ambient red radial halo
+                if (launchPhase == 1) {
                     Box(
-                        Modifier.size(96.dp).clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.08f))
-                            .clickable { picker = true },
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(Icons.Filled.Add, "Criar", tint = Color.White, modifier = Modifier.size(34.dp)) }
-                    Text("Novo", color = TextMid, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        RedNetflix.copy(alpha = 0.28f),
+                                        Color.Transparent,
+                                    ),
+                                    center = Offset(rootWidthPx / 2f, rootHeightPx / 2f - 60f),
+                                    radius = rootWidthPx * 0.68f,
+                                )
+                            )
+                    )
+                }
+
+                Box(
+                    Modifier
+                        .offset {
+                            IntOffset(
+                                (animX.value - baseSizePx / 2f).roundToInt(),
+                                (animY.value - baseSizePx / 2f).roundToInt(),
+                            )
+                        }
+                        .graphicsLayer {
+                            val p = if (launchPhase == 1) pulseScale else 1f
+                            scaleX = animScale.value * p
+                            scaleY = animScale.value * p
+                            alpha = animAlpha.value
+                        },
+                ) {
+                    AvatarTile(
+                        avatar = profile.avatar,
+                        colorIndex = profile.colorIndex,
+                        name = profile.name,
+                        size = baseSizeDp,
+                        borderWhite = launchPhase == 1,
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = launchPhase == 1,
+                    enter = fadeIn(tween(260)),
+                    exit = fadeOut(tween(180)),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(top = 248.dp),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            profile.name,
+                            color = Color.White,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        CircularProgressIndicator(
+                            color = RedNetflix,
+                            trackColor = Color.White.copy(alpha = 0.16f),
+                            strokeWidth = 3.dp,
+                            modifier = Modifier.size(32.dp),
+                        )
+                    }
                 }
             }
         }
     }
 
     if (picker) {
-        ModalBottomSheet(onDismissRequest = { picker = false }, sheetState = rememberModalBottomSheetState(true), containerColor = Color(0xFF15151B)) {
+        ModalBottomSheet(
+            onDismissRequest = { picker = false },
+            sheetState = rememberModalBottomSheetState(true),
+            containerColor = Color(0xFF141418),
+        ) {
+            Text(
+                "Escolha um avatar",
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+            )
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.height(520.dp).padding(horizontal = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.height(500.dp).padding(horizontal = 18.dp),
             ) {
                 items(AvatarCatalog.avatars, key = { it.order }) { avatar ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        AvatarTile(avatar.assetUri, avatar.order % 4, avatar.name, size = 76) {
+                        AvatarTile(avatar.assetUri, avatar.order % 4, avatar.name, size = 80) {
                             onNewAvatar(avatar.assetUri)
                             picker = false
                         }
-                        Text(avatar.name, color = Color.White, fontSize = 10.sp, maxLines = 1)
+                        Text(
+                            avatar.name,
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AddProfileTile(size: Int, glassOpacity: Int, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        GlassSurface(
+            modifier = Modifier
+                .size(size.dp)
+                .clickable(onClick = onClick),
+            shape = RoundedCornerShape((size * 0.2f).dp),
+            glassOpacity = glassOpacity,
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Add, "Criar", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(42.dp))
+            }
+        }
+        Text(
+            "Novo",
+            color = TextMid,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(top = 10.dp),
+        )
     }
 }
