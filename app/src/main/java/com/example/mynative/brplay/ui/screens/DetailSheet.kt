@@ -1,7 +1,14 @@
 package com.example.mynative.brplay.ui.screens
 
+import android.annotation.SuppressLint
 import android.content.Intent
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -13,6 +20,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +41,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -41,18 +50,27 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,20 +84,37 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.mynative.brplay.data.Episode
 import com.example.mynative.brplay.data.Movie
+import com.example.mynative.brplay.data.detectFormatFromText
+import com.example.mynative.brplay.data.detectLanguagesFromText
+import com.example.mynative.brplay.data.detectMediaSource
+import com.example.mynative.brplay.data.detectedAudioLanguages
+import com.example.mynative.brplay.data.detectedSubtitleLanguages
 import com.example.mynative.brplay.data.firstPlayableUrl
+import com.example.mynative.brplay.data.isPortugueseTag
+import com.example.mynative.brplay.data.prioritizePortuguese
+import com.example.mynative.brplay.player.extractYouTubeId
 import com.example.mynative.brplay.ui.components.FrostedBackdropVeil
 import com.example.mynative.brplay.ui.components.LiquidBackdropSlice
 import com.example.mynative.brplay.ui.components.LiquidBackdropState
@@ -91,17 +126,19 @@ import kotlin.math.sin
 
 private enum class GlassModalTab(val label: String) {
     Episodes("Episódios"),
-    Comments("Comentários"),
+    About("Sinopse"),
     Related("Relacionados"),
 }
 
 /**
- * Centered floating Glass Detail Modal modeled directly after `beta0_13f2fa50.html`:
- * - Blurred dark scrim overlay (tap outside to dismiss)
- * - Floating frosted glass card (92% width, 82% height, 24dp radius, 1dp luminous border)
- * - Rounded mini trailer/banner preview frame with 2dp glass border
- * - Centered uppercase title, meta rating badge, wrapping pill action buttons + Like/Dislike
- * - Underlined 3-tab bar: Episódios (with season chips + 16:9 3-col grid), Comentários, Relacionados
+ * Premium Apple TV+ / Netflix inspired obsidian frosted glass detail modal:
+ * - Auto-playing inline trailer preview inside BRPlay's custom player controls
+ *   (ExoPlayer for direct MP4/MKV/M3U8, chromeless YouTube embed with custom controls)
+ * - Transparent trailer origin badge ("YouTube", "MP4 Direto", "Stream HLS", etc.)
+ * - Audio & Subtitle language badges with Portuguese (PT-BR) ALWAYS first
+ * - Pro-grade Like / Dislike animations (haptic feedback, spring overshoot, tilt,
+ *   double shockwave ring, 12-particle star + confetti burst, glowing pill label)
+ * - Spacious Netflix-style landscape episode rows with full readable titles & badges
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -122,7 +159,7 @@ fun DetailSheet(
     AnimatedVisibility(
         visible = movie != null,
         enter = fadeIn(tween(220)),
-        exit = fadeOut(tween(180)),
+        exit = fadeOut(tween(170)),
     ) {
         val currentMovie = lastMovie ?: return@AnimatedVisibility
 
@@ -145,8 +182,13 @@ fun DetailSheet(
         val related = remember(relatedMovies, currentMovie) {
             relatedMovies
                 .filter { (it.id ?: it.title) != (currentMovie.id ?: currentMovie.title) }
-                .take(9)
+                .take(10)
         }
+
+        val audioLangs = remember(currentMovie) { currentMovie.detectedAudioLanguages() }
+        val subtitleLangs = remember(currentMovie) { currentMovie.detectedSubtitleLanguages() }
+        val trailerSource = remember(currentMovie.trailerUrl) { detectMediaSource(currentMovie.trailerUrl) }
+        val mainPlayUrl = remember(currentMovie) { currentMovie.firstPlayableUrl() }
 
         Box(
             modifier = Modifier
@@ -160,35 +202,35 @@ fun DetailSheet(
         ) {
             FrostedBackdropVeil(
                 backdrop = backdrop,
-                scrimAlpha = if (palette.isLight) 0.48f else 0.62f,
-                blurDp = 20.dp,
+                scrimAlpha = if (palette.isLight) 0.44f else 0.72f,
+                blurDp = 24.dp,
             )
 
-            val cardShape = RoundedCornerShape(24.dp)
+            val cardShape = RoundedCornerShape(28.dp)
             Box(
                 modifier = Modifier
                     .animateEnterExit(
                         enter = fadeIn(tween(240)) +
                             scaleIn(
-                                initialScale = 0.82f,
-                                animationSpec = spring(dampingRatio = 0.78f, stiffness = 320f),
+                                initialScale = 0.86f,
+                                animationSpec = spring(dampingRatio = 0.74f, stiffness = 320f),
                             ) +
                             slideInVertically(
-                                initialOffsetY = { 54 },
-                                animationSpec = spring(dampingRatio = 0.80f, stiffness = 320f),
+                                initialOffsetY = { 64 },
+                                animationSpec = spring(dampingRatio = 0.78f, stiffness = 310f),
                             ),
-                        exit = fadeOut(tween(160)) +
-                            scaleOut(targetScale = 0.86f, animationSpec = tween(160)) +
-                            slideOutVertically(targetOffsetY = { 40 }, animationSpec = tween(160)),
+                        exit = fadeOut(tween(150)) +
+                            scaleOut(targetScale = 0.90f, animationSpec = tween(150)) +
+                            slideOutVertically(targetOffsetY = { 44 }, animationSpec = tween(150)),
                     )
-                    .fillMaxWidth(0.92f)
-                    .widthIn(max = 396.dp)
-                    .fillMaxHeight(0.82f)
+                    .fillMaxWidth(0.95f)
+                    .widthIn(max = 440.dp)
+                    .fillMaxHeight(0.89f)
                     .shadow(
-                        elevation = 28.dp,
+                        elevation = 36.dp,
                         shape = cardShape,
-                        ambientColor = Color.Black.copy(alpha = 0.55f),
-                        spotColor = Color.Black.copy(alpha = 0.70f),
+                        ambientColor = Color.Black.copy(alpha = 0.65f),
+                        spotColor = Color.Black.copy(alpha = 0.85f),
                     )
                     .clip(cardShape)
                     .clickable(
@@ -196,238 +238,290 @@ fun DetailSheet(
                         indication = null,
                     ) { /* absorb clicks */ },
             ) {
-                    // Frosted translucent glass background inside the card (beta0 aesthetic)
-                    if (backdrop != null && backdrop.hasRecorded) {
-                        LiquidBackdropSlice(
-                            backdrop = backdrop,
-                            shape = cardShape,
-                            cornerRadius = 24.dp,
-                            glassOpacity = (glassOpacity + 24).coerceAtMost(72),
-                            blurDp = 18.dp,
-                            refractionDp = 14.dp,
-                            dispersionDp = 1.8.dp,
-                            highlight = 0.72f,
-                            modifier = Modifier.matchParentSize(),
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(
-                                if (palette.isLight) Color.White.copy(alpha = 0.78f)
-                                else Color(0xFF505050).copy(alpha = 0.38f)
-                            )
-                            .border(
-                                width = 1.dp,
-                                color = if (palette.isLight) Color.White.copy(alpha = 0.90f)
-                                else Color.White.copy(alpha = 0.30f),
-                                shape = cardShape,
-                            ),
+                if (backdrop != null && backdrop.hasRecorded) {
+                    LiquidBackdropSlice(
+                        backdrop = backdrop,
+                        shape = cardShape,
+                        cornerRadius = 28.dp,
+                        glassOpacity = (glassOpacity + 28).coerceAtMost(78),
+                        blurDp = 22.dp,
+                        refractionDp = 12.dp,
+                        dispersionDp = 1.4.dp,
+                        highlight = 0.52f,
+                        modifier = Modifier.matchParentSize(),
                     )
+                }
 
-                    val fgHigh = if (palette.isLight) Color(0xFF111114) else Color.White
-                    val fgMid = if (palette.isLight) Color(0xFF45454E) else Color(0xFFDDDDDD)
-                    val chipBg = if (palette.isLight) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.14f)
-                    val chipBorder = if (palette.isLight) Color.Black.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.28f)
+                // Deep obsidian cinema frosted glass (replaces washed-out flat grey!)
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                if (palette.isLight) {
+                                    listOf(
+                                        Color(0xFFFFFFFF).copy(alpha = 0.92f),
+                                        Color(0xFFF3F5FA).copy(alpha = 0.96f),
+                                    )
+                                } else {
+                                    listOf(
+                                        Color(0xFF14161D).copy(alpha = 0.86f),
+                                        Color(0xFF0A0B0F).copy(alpha = 0.94f),
+                                    )
+                                }
+                            )
+                        )
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.verticalGradient(
+                                if (palette.isLight) {
+                                    listOf(Color.White, Color.Black.copy(alpha = 0.10f))
+                                } else {
+                                    listOf(
+                                        Color.White.copy(alpha = 0.34f),
+                                        Color.White.copy(alpha = 0.08f),
+                                        Color.White.copy(alpha = 0.16f),
+                                    )
+                                }
+                            ),
+                            shape = cardShape,
+                        ),
+                )
+
+                val fgHigh = if (palette.isLight) Color(0xFF0F1117) else Color.White
+                val fgMid = if (palette.isLight) Color(0xFF4C5260) else Color(0xFFC5C9D6)
+                val chipBg = if (palette.isLight) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.10f)
+                val chipBorder = if (palette.isLight) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.18f)
+
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    // Edge-to-edge Hero Preview with AUTO-PLAYING Inline Trailer!
+                    InlineTrailerHero(
+                        movie = currentMovie,
+                        trailerUrl = currentMovie.trailerUrl,
+                        fallbackArt = currentMovie.backdropUrl.ifBlank { currentMovie.imageUrl },
+                        sourceLabel = trailerSource.label,
+                        sourceDomain = trailerSource.domain,
+                        onOpenFullscreen = { url, title -> onPlay(url, title) },
+                        onOpenMain = { mainPlayUrl?.let { onPlay(it, currentMovie.title) } },
+                        onDismiss = onDismiss,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(228.dp),
+                    )
 
                     Column(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(20.dp),
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        // Mini rounded trailer/backdrop preview frame (beta0: 180dp, 14dp radius, 2dp glass border)
-                        val previewArt = currentMovie.backdropUrl.ifBlank { currentMovie.imageUrl }
-                        val mainPlayUrl = currentMovie.firstPlayableUrl()
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(180.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color.Black.copy(alpha = 0.45f))
-                                .border(
-                                    width = 2.dp,
-                                    color = if (palette.isLight) Color.Black.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.30f),
-                                    shape = RoundedCornerShape(14.dp),
-                                )
-                                .clickable(enabled = mainPlayUrl != null) {
-                                    mainPlayUrl?.let { onPlay(it, currentMovie.title) }
-                                },
-                        ) {
-                            if (previewArt.isNotBlank()) {
-                                AsyncImage(
-                                    model = previewArt,
-                                    contentDescription = currentMovie.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                            Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.verticalGradient(
-                                            0.0f to Color.Black.copy(alpha = 0.10f),
-                                            1.0f to Color.Black.copy(alpha = 0.50f),
-                                        )
-                                    )
-                            )
-                            if (currentMovie.logoUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = currentMovie.logoUrl,
-                                    contentDescription = currentMovie.title,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier
-                                        .align(logoPositionAlignment(currentMovie.logoPosition))
-                                        .padding(12.dp)
-                                        .height(44.dp)
-                                        .fillMaxWidth(0.58f),
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(52.dp)
-                                    .align(Alignment.Center)
-                                    .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.54f))
-                                    .border(1.5.dp, Color.White.copy(alpha = 0.90f), CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(Icons.Filled.PlayArrow, "Assistir", tint = Color.White, modifier = Modifier.size(30.dp))
-                            }
-                        }
-
-                        // Centered uppercase title
+                        // Title
                         Text(
-                            text = currentMovie.title.uppercase(),
+                            text = currentMovie.title,
                             color = fgHigh,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 25.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = (-0.5).sp,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
 
-                        // Centered meta row
+                        // Metadata pills row
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val badgeText = currentMovie.rating.ifBlank { "A14" }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .background(if (palette.isLight) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.22f))
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                            ) {
-                                Text(badgeText, color = fgHigh, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            if (currentMovie.rating.isNotBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color(0xFFFFA056).copy(alpha = 0.18f))
+                                        .border(0.75.dp, Color(0xFFFFA056).copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        "★ ${currentMovie.rating}",
+                                        color = if (palette.isLight) Color(0xFFB35300) else Color(0xFFFFBE82),
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                }
                             }
                             val meta = buildList {
                                 if (currentMovie.year.isNotBlank()) add(currentMovie.year)
                                 if (currentMovie.genre.isNotBlank()) add(currentMovie.genre.split(",").first().trim())
                                 add(currentMovie.resolution.ifBlank { "HD" }.uppercase())
                             }.joinToString(" • ")
-                            Text(meta, color = fgMid, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(meta, color = fgMid, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                         }
 
+                        // Audio & Subtitle language strip (Português ALWAYS first!)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(chipBg)
+                                .border(0.75.dp, chipBorder, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Filled.GraphicEq, null, tint = Color(0xFF30D158), modifier = Modifier.size(14.dp))
+                                Text("Áudio:", color = fgMid, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    audioLangs.joinToString(" • "),
+                                    color = if (audioLangs.any(::isPortugueseTag)) {
+                                        if (palette.isLight) Color(0xFF147D33) else Color(0xFF5CE67E)
+                                    } else fgHigh,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (subtitleLangs.isNotEmpty()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Filled.ClosedCaption, null, tint = Color(0xFF64D2FF), modifier = Modifier.size(14.dp))
+                                    Text("Legendas:", color = fgMid, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        subtitleLangs.joinToString(" • "),
+                                        color = if (subtitleLangs.any(::isPortugueseTag)) {
+                                            if (palette.isLight) Color(0xFF0A66C2) else Color(0xFF7FD9FF)
+                                        } else fgHigh,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+
+                        // Primary CTA row: Assistir + Minha Lista
                         val context = LocalContext.current
-                        // Centered wrapping pill action row (beta0 style + Trailer, Share & animated Like/Dislike burst)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1.25f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (palette.isLight) Color(0xFF0F1117) else Color.White)
+                                    .clickable(enabled = mainPlayUrl != null) {
+                                        mainPlayUrl?.let { onPlay(it, currentMovie.title) }
+                                    },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                val playFg = if (palette.isLight) Color.White else Color.Black
+                                Icon(Icons.Filled.PlayArrow, null, tint = playFg, modifier = Modifier.size(23.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("Assistir", color = playFg, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(chipBg)
+                                    .border(0.9.dp, chipBorder, RoundedCornerShape(14.dp))
+                                    .clickable { inMyList = !inMyList },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    if (inMyList) Icons.Filled.Check else Icons.Filled.Add,
+                                    null,
+                                    tint = if (inMyList) Color(0xFF30D158) else fgHigh,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    if (inMyList) "Na Lista" else "Minha Lista",
+                                    color = fgHigh,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+
+                        // Secondary reaction bar: Animated Like / Dislike + Trailer + Share + Download
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            // Assistir
-                            Row(
-                                modifier = Modifier
-                                    .height(42.dp)
-                                    .clip(CircleShape)
-                                    .background(if (palette.isLight) Color(0xFF111114) else Color.White)
-                                    .clickable(enabled = mainPlayUrl != null) {
-                                        mainPlayUrl?.let { onPlay(it, currentMovie.title) }
-                                    }
-                                    .padding(horizontal = 18.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                val playFg = if (palette.isLight) Color.White else Color.Black
-                                Icon(Icons.Filled.PlayArrow, null, tint = playFg, modifier = Modifier.size(20.dp))
-                                Text("Assistir", color = playFg, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold)
-                            }
+                            AnimatedReactionButton(
+                                filledIcon = Icons.Filled.ThumbUp,
+                                outlinedIcon = Icons.Outlined.ThumbUp,
+                                label = "Curtir",
+                                activeLabel = "Curtido",
+                                active = reaction == "like",
+                                activeColor = Color(0xFF30D158),
+                                secondaryBurstColor = Color(0xFFFFD60A),
+                                tiltPeakDeg = -28f,
+                                tiltRestDeg = -8f,
+                                fgHigh = fgHigh,
+                                chipBg = chipBg,
+                                chipBorder = chipBorder,
+                                onClick = { reaction = if (reaction == "like") null else "like" },
+                            )
 
-                            // Trailer (YouTube embed)
+                            AnimatedReactionButton(
+                                filledIcon = Icons.Filled.ThumbDown,
+                                outlinedIcon = Icons.Outlined.ThumbDown,
+                                label = "Não",
+                                activeLabel = "Não gostei",
+                                active = reaction == "dislike",
+                                activeColor = Color(0xFFFF453A),
+                                secondaryBurstColor = Color(0xFFFF9F0A),
+                                tiltPeakDeg = 28f,
+                                tiltRestDeg = 8f,
+                                fgHigh = fgHigh,
+                                chipBg = chipBg,
+                                chipBorder = chipBorder,
+                                onClick = { reaction = if (reaction == "dislike") null else "dislike" },
+                            )
+
                             if (currentMovie.trailerUrl.isNotBlank()) {
                                 Row(
                                     modifier = Modifier
                                         .height(42.dp)
                                         .clip(CircleShape)
-                                        .background(Color(0xFFE50914).copy(alpha = 0.24f))
-                                        .border(1.dp, Color(0xFFE50914).copy(alpha = 0.72f), CircleShape)
-                                        .clickable { onPlay(currentMovie.trailerUrl, "${currentMovie.title} — Trailer") }
-                                        .padding(horizontal = 14.dp),
+                                        .background(chipBg)
+                                        .border(0.9.dp, chipBorder, CircleShape)
+                                        .clickable { onPlay(currentMovie.trailerUrl, "${currentMovie.title} — Trailer (${trailerSource.label})") }
+                                        .padding(horizontal = 13.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 ) {
-                                    Icon(Icons.Filled.Videocam, null, tint = fgHigh, modifier = Modifier.size(18.dp))
-                                    Text("Trailer", color = fgHigh, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    Icon(Icons.Filled.Videocam, null, tint = Color(0xFFFFA056), modifier = Modifier.size(17.dp))
+                                    Text("Trailer Full", color = fgHigh, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
 
-                            // + Minha Lista
                             Row(
                                 modifier = Modifier
                                     .height(42.dp)
                                     .clip(CircleShape)
                                     .background(chipBg)
-                                    .border(1.dp, chipBorder, CircleShape)
-                                    .clickable { inMyList = !inMyList }
-                                    .padding(horizontal = 15.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(
-                                    if (inMyList) Icons.Filled.Check else Icons.Filled.Add,
-                                    null,
-                                    tint = fgHigh,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    if (inMyList) "Na Lista" else "Minha Lista",
-                                    color = fgHigh,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-
-                            // Baixar
-                            Row(
-                                modifier = Modifier
-                                    .height(42.dp)
-                                    .clip(CircleShape)
-                                    .background(if (palette.isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.08f))
-                                    .border(1.dp, if (palette.isLight) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.22f), CircleShape)
-                                    .clickable { downloadedHint = !downloadedHint }
-                                    .padding(horizontal = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Icon(Icons.Filled.Download, null, tint = fgHigh, modifier = Modifier.size(17.dp))
-                                Text(
-                                    if (downloadedHint) "Em breve" else "Baixar",
-                                    color = fgHigh,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                            }
-
-                            // Share circle
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(chipBg)
-                                    .border(1.dp, chipBorder, CircleShape)
+                                    .border(0.9.dp, chipBorder, CircleShape)
                                     .clickable {
                                         val shareText = buildString {
                                             append("Assistindo no BRPlay: ${currentMovie.title}")
@@ -442,45 +536,30 @@ fun DetailSheet(
                                             putExtra(Intent.EXTRA_TEXT, shareText)
                                         }
                                         runCatching { context.startActivity(Intent.createChooser(intent, "Compartilhar")) }
-                                    },
-                                contentAlignment = Alignment.Center,
+                                    }
+                                    .padding(horizontal = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                Icon(Icons.Filled.Share, "Compartilhar", tint = fgHigh, modifier = Modifier.size(19.dp))
+                                Icon(Icons.Filled.Share, "Compartilhar", tint = fgHigh, modifier = Modifier.size(17.dp))
+                                Text("Enviar", color = fgHigh, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                             }
 
-                            // Animated Like circle with spring bounce, tilt, glow pulse & particle burst
-                            AnimatedReactionButton(
-                                icon = Icons.Filled.ThumbUp,
-                                contentDescription = "Curtir",
-                                active = reaction == "like",
-                                activeColor = Color(0xFF34C759),
-                                tiltDeg = -18f,
-                                fgHigh = fgHigh,
-                                chipBg = chipBg,
-                                chipBorder = chipBorder,
-                                onClick = { reaction = if (reaction == "like") null else "like" },
-                            )
-
-                            // Animated Dislike circle with spring bounce, tilt, glow pulse & particle burst
-                            AnimatedReactionButton(
-                                icon = Icons.Filled.ThumbDown,
-                                contentDescription = "Não curtir",
-                                active = reaction == "dislike",
-                                activeColor = Color(0xFFFF3B30),
-                                tiltDeg = 18f,
-                                fgHigh = fgHigh,
-                                chipBg = chipBg,
-                                chipBorder = chipBorder,
-                                onClick = { reaction = if (reaction == "dislike") null else "dislike" },
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(if (downloadedHint) Color(0xFF0A84FF).copy(alpha = 0.22f) else chipBg)
+                                    .border(0.9.dp, if (downloadedHint) Color(0xFF0A84FF).copy(alpha = 0.6f) else chipBorder, CircleShape)
+                                    .clickable { downloadedHint = !downloadedHint },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Filled.Download, "Baixar", tint = fgHigh, modifier = Modifier.size(18.dp))
+                            }
                         }
 
-                        // Underlined 3-tab selector (beta0 exact style)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 2.dp),
-                        ) {
+                        // Underlined 3-tab selector
+                        Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
                             GlassModalTab.entries.forEach { tab ->
                                 val selected = tab == activeTab
                                 Column(
@@ -494,216 +573,209 @@ fun DetailSheet(
                                 ) {
                                     Text(
                                         text = tab.label,
-                                        color = if (selected) fgHigh else fgMid.copy(alpha = 0.65f),
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(vertical = 8.dp),
+                                        color = if (selected) fgHigh else fgMid.copy(alpha = 0.60f),
+                                        fontSize = 13.sp,
+                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        modifier = Modifier.padding(vertical = 9.dp),
                                         maxLines = 1,
                                     )
                                     Box(
                                         Modifier
                                             .fillMaxWidth()
-                                            .height(2.dp)
-                                            .background(
-                                                if (selected) fgHigh else fgHigh.copy(alpha = 0.16f)
-                                            )
+                                            .height(2.5.dp)
+                                            .clip(CircleShape)
+                                            .background(if (selected) Color(0xFFFFA056) else fgHigh.copy(alpha = 0.12f))
                                     )
                                 }
                             }
                         }
 
-                        // Scrollable tab body
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            when (activeTab) {
-                                GlassModalTab.Episodes -> {
-                                    if (seasons.size > 1) {
-                                        LazyRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            contentPadding = PaddingValues(vertical = 2.dp),
-                                        ) {
-                                            items(seasons) { s ->
-                                                val sActive = s == selectedSeason
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(CircleShape)
-                                                        .background(if (sActive) fgHigh else chipBg)
-                                                        .border(1.dp, if (sActive) fgHigh else chipBorder, CircleShape)
-                                                        .clickable { selectedSeason = s }
-                                                        .padding(horizontal = 12.dp, vertical = 5.dp),
-                                                ) {
-                                                    Text(
-                                                        "T$s",
-                                                        color = if (sActive) (if (palette.isLight) Color.White else Color.Black) else fgHigh,
-                                                        fontSize = 11.5.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    if (seasonEpisodes.isEmpty()) {
-                                        Box(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(chipBg)
-                                                .padding(14.dp),
-                                        ) {
-                                            Text(
-                                                if (mainPlayUrl != null) {
-                                                    "Este título é um filme — toque em Assistir acima para reproduzir."
-                                                } else {
-                                                    "Nenhum episódio ou link de vídeo cadastrado ainda."
-                                                },
-                                                color = fgMid,
-                                                fontSize = 12.5.sp,
-                                            )
-                                        }
-                                    } else {
-                                        val rows = seasonEpisodes.chunked(3)
-                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            rows.forEach { rowItems ->
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                                ) {
-                                                    rowItems.forEach { ep ->
-                                                        GlassEpisodeCard(
-                                                            ep = ep,
-                                                            fallbackArt = currentMovie.backdropUrl.ifBlank { currentMovie.imageUrl },
-                                                            modifier = Modifier.weight(1f),
-                                                            onClick = {
-                                                                val url = ep.videoUrls.firstOrNull { it.isNotBlank() }
-                                                                    ?: ep.magnetUri
-                                                                    ?: ep.torrentUrl
-                                                                    ?: mainPlayUrl
-                                                                if (url != null) {
-                                                                    onPlay(url, "T${ep.season} E${ep.number} — ${ep.title.ifBlank { "Ep ${ep.number}" }}")
-                                                                }
-                                                            },
-                                                        )
-                                                    }
-                                                    repeat(3 - rowItems.size) {
-                                                        Spacer(Modifier.weight(1f))
-                                                    }
-                                                }
+                        // Tab Body
+                        when (activeTab) {
+                            GlassModalTab.Episodes -> {
+                                if (seasons.size > 1) {
+                                    LazyRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        contentPadding = PaddingValues(vertical = 2.dp),
+                                    ) {
+                                        items(seasons) { s ->
+                                            val sActive = s == selectedSeason
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(if (sActive) fgHigh else chipBg)
+                                                    .border(0.9.dp, if (sActive) fgHigh else chipBorder, CircleShape)
+                                                    .clickable { selectedSeason = s }
+                                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                            ) {
+                                                Text(
+                                                    "Temporada $s",
+                                                    color = if (sActive) (if (palette.isLight) Color.White else Color.Black) else fgHigh,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
                                             }
                                         }
                                     }
                                 }
 
-                                GlassModalTab.Comments -> {
-                                    if (currentMovie.description.isNotBlank()) {
-                                        Column(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(chipBg)
-                                                .padding(10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        ) {
-                                            Text("Sinopse", color = fgHigh, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                                            Text(currentMovie.description, color = fgMid, fontSize = 12.sp, lineHeight = 17.sp)
+                                if (seasonEpisodes.isEmpty()) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(chipBg)
+                                            .padding(16.dp),
+                                    ) {
+                                        Text(
+                                            if (mainPlayUrl != null) {
+                                                "Este título é um filme — toque em Assistir acima para reproduzir."
+                                            } else {
+                                                "Nenhum episódio ou link de vídeo cadastrado ainda."
+                                            },
+                                            color = fgMid,
+                                            fontSize = 13.sp,
+                                        )
+                                    }
+                                } else {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        seasonEpisodes.forEach { ep ->
+                                            NetflixEpisodeRow(
+                                                ep = ep,
+                                                fallbackArt = currentMovie.backdropUrl.ifBlank { currentMovie.imageUrl },
+                                                fgHigh = fgHigh,
+                                                fgMid = fgMid,
+                                                cardBg = chipBg,
+                                                cardBorder = chipBorder,
+                                                onClick = {
+                                                    val url = ep.videoUrls.firstOrNull { it.isNotBlank() }
+                                                        ?: ep.magnetUri
+                                                        ?: ep.torrentUrl
+                                                        ?: mainPlayUrl
+                                                    if (url != null) {
+                                                        onPlay(url, "T${ep.season} E${ep.number} — ${ep.title.ifBlank { "Ep ${ep.number}" }}")
+                                                    }
+                                                },
+                                            )
                                         }
                                     }
-                                    if (currentMovie.cast.isNotEmpty()) {
-                                        Column(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(chipBg)
-                                                .padding(10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                                        ) {
-                                            Text("Elenco", color = fgHigh, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                                            Text(currentMovie.cast.joinToString(", "), color = fgMid, fontSize = 12.sp)
-                                        }
-                                    }
+                                }
+                            }
+
+                            GlassModalTab.About -> {
+                                if (currentMovie.description.isNotBlank()) {
                                     Column(
                                         Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
+                                            .clip(RoundedCornerShape(14.dp))
                                             .background(chipBg)
-                                            .padding(10.dp),
+                                            .padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
+                                        Text("Sinopse", color = fgHigh, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                                        Text(currentMovie.description, color = fgMid, fontSize = 13.5.sp, lineHeight = 20.sp)
+                                    }
+                                }
+                                if (currentMovie.cast.isNotEmpty()) {
+                                    Column(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(chipBg)
+                                            .padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text("Elenco", color = fgHigh, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                                        Text(currentMovie.cast.joinToString(", "), color = fgMid, fontSize = 13.sp, lineHeight = 19.sp)
+                                    }
+                                }
+                                if (currentMovie.trailerUrl.isNotBlank()) {
+                                    Column(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(chipBg)
+                                            .padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text("Origem do Trailer", color = fgHigh, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold)
                                         Text(
-                                            "Seja o primeiro a comentar este título.",
-                                            color = fgMid,
-                                            fontSize = 12.sp,
+                                            "${trailerSource.label}${if (trailerSource.domain.isNotBlank()) " (${trailerSource.domain})" else ""}",
+                                            color = Color(0xFFFFA056),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
                                         )
                                     }
                                 }
+                            }
 
-                                GlassModalTab.Related -> {
-                                    if (related.isEmpty()) {
-                                        Box(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(chipBg)
-                                                .padding(14.dp),
-                                        ) {
-                                            Text("Adicione mais títulos no catálogo para ver relacionados.", color = fgMid, fontSize = 12.5.sp)
-                                        }
-                                    } else {
-                                        val rows = related.chunked(3)
-                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            rows.forEach { rowItems ->
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                                ) {
-                                                    rowItems.forEach { item ->
-                                                        Box(
-                                                            modifier = Modifier
-                                                                .weight(1f)
-                                                                .aspectRatio(16f / 9f)
-                                                                .clip(RoundedCornerShape(7.dp))
-                                                                .background(Color.Black.copy(alpha = 0.4f))
-                                                                .clickable { onSelectRelated(item) },
-                                                        ) {
-                                                            val art = item.backdropUrl.ifBlank { item.imageUrl }
-                                                            if (art.isNotBlank()) {
-                                                                AsyncImage(
-                                                                    model = art,
-                                                                    contentDescription = item.title,
-                                                                    contentScale = ContentScale.Crop,
-                                                                    modifier = Modifier.fillMaxSize(),
-                                                                )
-                                                            }
-                                                            Box(
-                                                                Modifier
-                                                                    .fillMaxSize()
-                                                                    .background(
-                                                                        Brush.verticalGradient(
-                                                                            0.0f to Color.Transparent,
-                                                                            1.0f to Color.Black.copy(alpha = 0.80f),
-                                                                        )
-                                                                    )
-                                                            )
-                                                            Text(
-                                                                item.title,
-                                                                color = Color.White,
-                                                                fontSize = 9.5.sp,
-                                                                fontWeight = FontWeight.SemiBold,
-                                                                maxLines = 1,
-                                                                overflow = TextOverflow.Ellipsis,
-                                                                modifier = Modifier
-                                                                    .align(Alignment.BottomStart)
-                                                                    .padding(horizontal = 5.dp, vertical = 4.dp),
+                            GlassModalTab.Related -> {
+                                if (related.isEmpty()) {
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(chipBg)
+                                            .padding(16.dp),
+                                    ) {
+                                        Text("Adicione mais títulos no catálogo para ver relacionados.", color = fgMid, fontSize = 13.sp)
+                                    }
+                                } else {
+                                    val rows = related.chunked(2)
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        rows.forEach { rowItems ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                rowItems.forEach { item ->
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .aspectRatio(16f / 9f)
+                                                            .clip(RoundedCornerShape(12.dp))
+                                                            .background(Color.Black.copy(alpha = 0.45f))
+                                                            .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                                                            .clickable { onSelectRelated(item) },
+                                                    ) {
+                                                        val art = item.backdropUrl.ifBlank { item.imageUrl }
+                                                        if (art.isNotBlank()) {
+                                                            AsyncImage(
+                                                                model = art,
+                                                                contentDescription = item.title,
+                                                                contentScale = ContentScale.Crop,
+                                                                modifier = Modifier.fillMaxSize(),
                                                             )
                                                         }
+                                                        Box(
+                                                            Modifier
+                                                                .fillMaxSize()
+                                                                .background(
+                                                                    Brush.verticalGradient(
+                                                                        0.0f to Color.Transparent,
+                                                                        1.0f to Color.Black.copy(alpha = 0.84f),
+                                                                    )
+                                                                )
+                                                        )
+                                                        Text(
+                                                            item.title,
+                                                            color = Color.White,
+                                                            fontSize = 12.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier
+                                                                .align(Alignment.BottomStart)
+                                                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                        )
                                                     }
-                                                    repeat(3 - rowItems.size) {
-                                                        Spacer(Modifier.weight(1f))
-                                                    }
+                                                }
+                                                repeat(2 - rowItems.size) {
+                                                    Spacer(Modifier.weight(1f))
                                                 }
                                             }
                                         }
@@ -711,169 +783,596 @@ fun DetailSheet(
                                 }
                             }
                         }
-                    }
 
-                    // Floating top-right glass close button (beta0 exact style)
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(14.dp)
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.42f))
-                            .border(1.dp, Color.White.copy(alpha = 0.36f), CircleShape)
-                            .clickable(onClick = onDismiss),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Filled.Close, "Fechar", tint = Color.White, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.height(10.dp))
                     }
                 }
+            }
         }
     }
 }
 
+/**
+ * Edge-to-edge hero preview that AUTOMATICALLY plays the trailer on open!
+ * - Direct MP4/MKV/M3U8/WEBM: plays natively in BRPlay's ExoPlayer.
+ * - YouTube: plays chromeless with BRPlay's custom Mute / Pause / Fullscreen controls.
+ * - Always displays a transparent source badge ("TRAILER • YouTube", "TRAILER • MP4 Direto", etc.).
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun GlassEpisodeCard(
-    ep: Episode,
+private fun InlineTrailerHero(
+    movie: Movie,
+    trailerUrl: String,
     fallbackArt: String,
+    sourceLabel: String,
+    sourceDomain: String,
+    onOpenFullscreen: (String, String) -> Unit,
+    onOpenMain: () -> Unit,
+    onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val youtubeId = remember(trailerUrl) { extractYouTubeId(trailerUrl) }
+    val sourceInfo = remember(trailerUrl) { detectMediaSource(trailerUrl) }
+    val canAutoPlayDirect = trailerUrl.isNotBlank() && sourceInfo.isDirectVideo
+    val canAutoPlayYouTube = trailerUrl.isNotBlank() && youtubeId != null
+
+    var muted by remember(trailerUrl) { mutableStateOf(true) }
+    var paused by remember(trailerUrl) { mutableStateOf(false) }
+    var ytWebView by remember(trailerUrl) { mutableStateOf<WebView?>(null) }
+
+    val directExo = remember(trailerUrl, canAutoPlayDirect) {
+        if (!canAutoPlayDirect) null else ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(trailerUrl))
+            repeatMode = Player.REPEAT_MODE_ALL
+            volume = 0f
+            prepare()
+            playWhenReady = true
+        }
+    }
+    DisposableEffect(directExo) {
+        onDispose { directExo?.release() }
+    }
+    LaunchedEffect(directExo, muted, paused) {
+        directExo?.volume = if (muted) 0f else 1f
+        directExo?.playWhenReady = !paused
+    }
+    LaunchedEffect(ytWebView, muted, paused) {
+        val wv = ytWebView ?: return@LaunchedEffect
+        val muteCmd = if (muted) "mute" else "unMute"
+        val playCmd = if (paused) "pauseVideo" else "playVideo"
+        wv.evaluateJavascript(
+            "try{var f=document.getElementById('yt');if(f&&f.contentWindow){f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"$muteCmd\",\"args\":[]}','*');f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"$playCmd\",\"args\":[]}','*');}}catch(e){}",
+            null,
+        )
+    }
+
     Box(
         modifier = modifier
-            .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(7.dp))
-            .background(Color.Black.copy(alpha = 0.45f))
-            .border(0.6.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(7.dp))
-            .clickable(onClick = onClick),
+            .background(Color.Black)
+            .clickable(enabled = trailerUrl.isBlank()) { onOpenMain() },
     ) {
-        val art = ep.coverUrl.ifBlank { fallbackArt }
-        if (art.isNotBlank()) {
+        // Base artwork (always rendered cleanly behind video while loading)
+        if (fallbackArt.isNotBlank()) {
             AsyncImage(
-                model = art,
-                contentDescription = ep.title,
+                model = fallbackArt,
+                contentDescription = movie.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
         }
+
+        if (canAutoPlayDirect && directExo != null) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        player = directExo
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (canAutoPlayYouTube && youtubeId != null) {
+            val html = remember(youtubeId) {
+                """
+                <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+                <style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000;}
+                iframe{position:absolute;top:-12%;left:-6%;width:112%;height:124%;border:0;pointer-events:none;}</style>
+                </head><body>
+                <iframe id="yt" src="https://www.youtube-nocookie.com/embed/$youtubeId?autoplay=1&mute=1&controls=0&modestbranding=1&rel=0&showinfo=0&iv_load_policy=3&disablekb=1&fs=0&loop=1&playlist=$youtubeId&playsinline=1&enablejsapi=1"
+                allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+                </body></html>
+                """.trimIndent()
+            }
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.mediaPlaybackRequiresUserGesture = false
+                        webChromeClient = WebChromeClient()
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
+                        }
+                        loadDataWithBaseURL("https://www.youtube-nocookie.com/", html, "text/html", "utf-8", null)
+                        ytWebView = this
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                onRelease = { webView ->
+                    ytWebView = null
+                    webView.stopLoading()
+                    webView.destroy()
+                },
+            )
+        }
+
+        // Cinematic bottom vignette blending hero into modal body
         Box(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.55f to Color.Black.copy(alpha = 0.20f),
-                        1.0f to Color.Black.copy(alpha = 0.85f),
+                        0.0f to Color.Black.copy(alpha = 0.42f),
+                        0.32f to Color.Transparent,
+                        0.72f to Color.Black.copy(alpha = 0.18f),
+                        1.0f to Color(0xFF0A0B0F).copy(alpha = 0.92f),
                     )
                 )
         )
-        Text(
-            text = ep.title.ifBlank { "Ep ${ep.number}" },
-            color = Color.White,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+
+        // Logo when NO inline trailer is playing
+        if (!canAutoPlayDirect && !canAutoPlayYouTube) {
+            if (movie.logoUrl.isNotBlank()) {
+                AsyncImage(
+                    model = movie.logoUrl,
+                    contentDescription = movie.title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .align(logoPositionAlignment(movie.logoPosition))
+                        .padding(16.dp)
+                        .height(52.dp)
+                        .fillMaxWidth(0.60f),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(58.dp)
+                    .align(Alignment.Center)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.56f))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.92f), CircleShape)
+                    .clickable { onOpenMain() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.PlayArrow, "Assistir", tint = Color.White, modifier = Modifier.size(34.dp))
+            }
+        }
+
+        // Top-left transparent trailer source badge
+        if (trailerUrl.isNotBlank()) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(12.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.62f))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(
+                    Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (paused) Color.Gray else Color(0xFFFF3B30))
+                )
+                Text(
+                    text = "TRAILER • $sourceLabel",
+                    color = Color.White,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.3.sp,
+                )
+            }
+        }
+
+        // Top-right close button
+        Box(
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(horizontal = 5.dp, vertical = 4.dp),
-        )
+                .align(Alignment.TopEnd)
+                .padding(12.dp)
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.58f))
+                .border(0.9.dp, Color.White.copy(alpha = 0.34f), CircleShape)
+                .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.Close, "Fechar", tint = Color.White, modifier = Modifier.size(18.dp))
+        }
+
+        // Bottom-right custom BRPlay trailer controls (NO YouTube chrome!)
+        if (canAutoPlayDirect || canAutoPlayYouTube) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                        .clickable { paused = !paused },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                        "Play/Pause trailer",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                        .clickable { muted = !muted },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                        "Som do trailer",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                        .clickable { onOpenFullscreen(trailerUrl, "${movie.title} — Trailer ($sourceLabel)") },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.Fullscreen, "Tela cheia", tint = Color.White, modifier = Modifier.size(19.dp))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Spacious Netflix-style horizontal Episode Row:
+ * Crisp 138x78dp 16:9 thumbnail + full readable title + synopsis + PT-BR/format badges.
+ */
+@Composable
+private fun NetflixEpisodeRow(
+    ep: Episode,
+    fallbackArt: String,
+    fgHigh: Color,
+    fgMid: Color,
+    cardBg: Color,
+    cardBorder: Color,
+    onClick: () -> Unit,
+) {
+    val rawHint = buildString {
+        append(ep.videoUrls.joinToString(" ")).append(' ')
+        ep.magnetUri?.let { append(it).append(' ') }
+        ep.torrentUrl?.let { append(it).append(' ') }
+        append(ep.title)
+    }
+    val formatBadge = remember(rawHint) {
+        when {
+            ep.videoUrls.any { it.isNotBlank() } -> detectFormatFromText(ep.videoUrls.first())
+            !ep.magnetUri.isNullOrBlank() -> "MAGNET"
+            !ep.torrentUrl.isNullOrBlank() -> "TORRENT"
+            else -> ""
+        }
+    }
+    val detectedAudio = remember(rawHint, ep.isDubbed) {
+        val (aud, _) = detectLanguagesFromText(rawHint)
+        val combined = buildList {
+            if (ep.isDubbed) add("PT-BR")
+            addAll(aud)
+        }
+        prioritizePortuguese(combined)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(cardBg)
+            .border(0.75.dp, cardBorder, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(136.dp)
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.Black.copy(alpha = 0.55f)),
+        ) {
+            val art = ep.coverUrl.ifBlank { fallbackArt }
+            if (art.isNotBlank()) {
+                AsyncImage(
+                    model = art,
+                    contentDescription = ep.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.22f))
+            )
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .align(Alignment.Center)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.58f))
+                    .border(1.2.dp, Color.White.copy(alpha = 0.88f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.PlayArrow, "Assistir", tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+            if (ep.duration.isNotBlank()) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(5.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                ) {
+                    Text(ep.duration, color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = "E${ep.number} • ${ep.title.ifBlank { "Episódio ${ep.number}" }}",
+                color = fgHigh,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                lineHeight = 17.sp,
+            )
+            if (ep.description.isNotBlank()) {
+                Text(
+                    text = ep.description,
+                    color = fgMid,
+                    fontSize = 11.5.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 15.sp,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (detectedAudio.any(::isPortugueseTag)) {
+                    MiniMetaPill("PT-BR", Color(0xFF30D158))
+                } else if (ep.isSubtitled) {
+                    MiniMetaPill("LEG PT", Color(0xFF64D2FF))
+                }
+                if (formatBadge.isNotBlank()) {
+                    MiniMetaPill(formatBadge, Color(0xFFFFA056))
+                }
+                if (ep.resolution.isNotBlank()) {
+                    MiniMetaPill(ep.resolution.uppercase(), Color.White.copy(alpha = 0.65f))
+                }
+            }
+        }
     }
 }
 
 @Composable
+private fun MiniMetaPill(label: String, tint: Color) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(tint.copy(alpha = 0.16f))
+            .border(0.6.dp, tint.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+    ) {
+        Text(label, color = tint, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold)
+    }
+}
+
+/**
+ * Pro-grade Netflix / YouTube inspired reaction button:
+ * - Haptic tap pulse
+ * - Dramatic spring overshoot bounce + directional thumb tilt
+ * - Double expanding shockwave halo rings
+ * - 12-particle confetti + 4-point star sparkle burst
+ * - Smooth animated outlined -> filled icon morph + glowing pill label
+ */
+@Composable
 private fun AnimatedReactionButton(
-    icon: ImageVector,
-    contentDescription: String,
+    filledIcon: ImageVector,
+    outlinedIcon: ImageVector,
+    label: String,
+    activeLabel: String,
     active: Boolean,
     activeColor: Color,
-    tiltDeg: Float,
+    secondaryBurstColor: Color,
+    tiltPeakDeg: Float,
+    tiltRestDeg: Float,
     fgHigh: Color,
     chipBg: Color,
     chipBorder: Color,
     onClick: () -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
     val burstProgress = remember { Animatable(1f) }
     val scale = remember { Animatable(1f) }
-    val rotation by animateFloatAsState(
-        targetValue = if (active) tiltDeg else 0f,
-        animationSpec = spring(dampingRatio = 0.36f, stiffness = 420f),
-        label = "reactionTilt",
+    val rotation = remember { Animatable(0f) }
+    val pillBg by animateColorAsState(
+        targetValue = if (active) activeColor.copy(alpha = 0.22f) else chipBg,
+        animationSpec = tween(240),
+        label = "reactionBg",
+    )
+    val pillBorder by animateColorAsState(
+        targetValue = if (active) activeColor.copy(alpha = 0.85f) else chipBorder,
+        animationSpec = tween(240),
+        label = "reactionBorder",
+    )
+    val contentTint by animateColorAsState(
+        targetValue = if (active) activeColor else fgHigh,
+        animationSpec = tween(220),
+        label = "reactionTint",
     )
 
     LaunchedEffect(active) {
         if (active) {
             burstProgress.snapTo(0f)
-            scale.snapTo(0.76f)
-            scale.animateTo(1.26f, spring(dampingRatio = 0.38f, stiffness = 560f))
-            scale.animateTo(1f, spring(dampingRatio = 0.56f, stiffness = 420f))
+            scale.snapTo(0.65f)
+            rotation.snapTo(tiltPeakDeg)
+            scale.animateTo(1.38f, spring(dampingRatio = 0.34f, stiffness = 560f))
+            scale.animateTo(1f, spring(dampingRatio = 0.48f, stiffness = 360f))
         } else {
-            scale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 460f))
+            scale.animateTo(1f, spring(dampingRatio = 0.70f, stiffness = 460f))
+            rotation.animateTo(0f, spring(dampingRatio = 0.65f, stiffness = 420f))
         }
     }
-
     LaunchedEffect(active) {
         if (active) {
-            burstProgress.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+            rotation.animateTo(tiltRestDeg, spring(dampingRatio = 0.32f, stiffness = 280f))
+        }
+    }
+    LaunchedEffect(active) {
+        if (active) {
+            burstProgress.animateTo(1f, tween(620, easing = FastOutSlowInEasing))
         }
     }
 
-    Box(
-        modifier = Modifier.size(42.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        // Expanding glow pulse ring + 8 radial particles when activated
+    Box(contentAlignment = Alignment.Center) {
         if (burstProgress.value < 0.99f && active) {
-            Canvas(modifier = Modifier.size(72.dp)) {
+            Canvas(modifier = Modifier.size(96.dp)) {
                 val p = burstProgress.value
                 val cx = size.width / 2f
                 val cy = size.height / 2f
                 val maxR = size.minDimension * 0.48f
                 val ringAlpha = (1f - p).coerceIn(0f, 1f)
 
+                // Outer primary shockwave ring
                 drawCircle(
-                    color = activeColor.copy(alpha = ringAlpha * 0.55f),
-                    radius = maxR * (0.45f + p * 0.55f),
+                    color = activeColor.copy(alpha = ringAlpha * 0.65f),
+                    radius = maxR * (0.34f + p * 0.66f),
                     center = Offset(cx, cy),
-                    style = Stroke(width = (3.5f * (1f - p)).coerceAtLeast(0.5f)),
+                    style = Stroke(width = (4f * (1f - p)).coerceAtLeast(0.6f)),
                 )
+                // Inner secondary shockwave ring
+                if (p > 0.08f) {
+                    val p2 = ((p - 0.08f) / 0.92f).coerceIn(0f, 1f)
+                    drawCircle(
+                        color = secondaryBurstColor.copy(alpha = (1f - p2) * 0.55f),
+                        radius = maxR * (0.28f + p2 * 0.52f),
+                        center = Offset(cx, cy),
+                        style = Stroke(width = (2.8f * (1f - p2)).coerceAtLeast(0.4f)),
+                    )
+                }
 
-                val particleCount = 8
-                for (i in 0 until particleCount) {
-                    val angle = (i * (360f / particleCount)) * (PI / 180.0)
-                    val dist = maxR * (0.42f + p * 0.58f)
+                // 12 radial confetti dots + 4-point star sparkles
+                val count = 12
+                for (i in 0 until count) {
+                    val angle = (i * (360f / count) + (if (i % 2 == 0) 0f else 12f)) * (PI / 180.0)
+                    val speedFactor = if (i % 2 == 0) 1.0f else 0.78f
+                    val dist = maxR * (0.34f + p * 0.64f * speedFactor)
                     val px = cx + (cos(angle) * dist).toFloat()
                     val py = cy + (sin(angle) * dist).toFloat()
-                    drawCircle(
-                        color = activeColor.copy(alpha = ringAlpha),
-                        radius = (4.5f * (1f - p * 0.65f)).coerceAtLeast(1.2f),
-                        center = Offset(px, py),
-                    )
+                    val col = if (i % 3 == 0) secondaryBurstColor else activeColor
+
+                    if (i % 2 == 0) {
+                        // Crisp 4-point sparkle star
+                        val sr = (6.5f * (1f - p * 0.6f)).coerceAtLeast(1.4f)
+                        val star = Path().apply {
+                            moveTo(px, py - sr)
+                            lineTo(px + sr * 0.34f, py - sr * 0.34f)
+                            lineTo(px + sr, py)
+                            lineTo(px + sr * 0.34f, py + sr * 0.34f)
+                            lineTo(px, py + sr)
+                            lineTo(px - sr * 0.34f, py + sr * 0.34f)
+                            lineTo(px - sr, py)
+                            lineTo(px - sr * 0.34f, py - sr * 0.34f)
+                            close()
+                        }
+                        drawPath(path = star, color = col.copy(alpha = ringAlpha))
+                    } else {
+                        drawCircle(
+                            color = col.copy(alpha = ringAlpha),
+                            radius = (4.8f * (1f - p * 0.62f)).coerceAtLeast(1.1f),
+                            center = Offset(px, py),
+                        )
+                    }
                 }
             }
         }
 
-        Box(
+        Row(
             modifier = Modifier
-                .size(42.dp)
-                .graphicsLayer {
-                    scaleX = scale.value
-                    scaleY = scale.value
-                }
+                .height(42.dp)
                 .clip(CircleShape)
-                .background(if (active) activeColor.copy(alpha = 0.42f) else chipBg)
-                .border(1.2.dp, if (active) activeColor else chipBorder, CircleShape)
-                .clickable(onClick = onClick),
-            contentAlignment = Alignment.Center,
+                .background(pillBg)
+                .border(1.dp, pillBorder, CircleShape)
+                .clickable {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onClick()
+                }
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = if (active) Color.White else fgHigh,
+                imageVector = if (active) filledIcon else outlinedIcon,
+                contentDescription = label,
+                tint = contentTint,
                 modifier = Modifier
                     .size(20.dp)
-                    .graphicsLayer { rotationZ = rotation },
+                    .graphicsLayer {
+                        scaleX = scale.value
+                        scaleY = scale.value
+                        rotationZ = rotation.value
+                    },
             )
+            AnimatedContent(
+                targetState = if (active) activeLabel else label,
+                transitionSpec = {
+                    (fadeIn(tween(180)) + scaleIn(initialScale = 0.84f)) togetherWith
+                        (fadeOut(tween(120)) + scaleOut(targetScale = 0.88f))
+                },
+                label = "reactionText",
+            ) { txt ->
+                Text(
+                    text = txt,
+                    color = contentTint,
+                    fontSize = 12.5.sp,
+                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Bold,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

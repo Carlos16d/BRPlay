@@ -102,6 +102,8 @@ import com.example.mynative.brplay.data.TmdbVideoOption
 import com.example.mynative.brplay.data.TorrentResult
 import com.example.mynative.brplay.data.TorrentSearch
 import com.example.mynative.brplay.data.defaultPages
+import com.example.mynative.brplay.data.detectMediaSource
+import com.example.mynative.brplay.data.isPortugueseTag
 import com.example.mynative.brplay.ui.components.GlassSurface
 import com.example.mynative.brplay.ui.components.logoPositionAlignment
 import com.example.mynative.brplay.ui.theme.LocalBrPlayPalette
@@ -844,7 +846,8 @@ private fun AdminBannerEditor(
                 AdminField(genre, { genre = it }, "Gêneros")
                 AdminField(imageUrl, { imageUrl = it }, "URL da Capa / Fundo")
                 AdminField(logoUrl, { logoUrl = it }, "URL do Logotipo (opcional)")
-                AdminField(trailerUrl, { trailerUrl = it }, "URL do Trailer (YouTube / .mp4 / magnet)")
+                AdminField(trailerUrl, { trailerUrl = it }, "URL do Trailer (YouTube / .mp4 / .m3u8)")
+                TrailerSourceBadgeRow(trailerUrl)
                 if (lastPickedMovie?.tmdbId != null) {
                     Button(
                         onClick = { showTrailerPicker = true },
@@ -1892,7 +1895,8 @@ private fun AdminMovieFormView(
                 AdminField(imdbId, { imdbId = it }, "IMDb ID (opcional, ex.: tt1234567 — usado no Torrentio)")
                 AdminField(description, { description = it }, "Sinopse", singleLine = false, maxLines = 4, modifier = Modifier.height(96.dp))
 
-                AdminField(trailerUrl, { trailerUrl = it }, "URL do Trailer (YouTube / .mp4)")
+                AdminField(trailerUrl, { trailerUrl = it }, "URL do Trailer (YouTube / .mp4 / .m3u8)")
+                TrailerSourceBadgeRow(trailerUrl)
                 if (initial.tmdbId != null) {
                     Button(
                         onClick = { showTrailerPicker = true },
@@ -1940,7 +1944,7 @@ private fun AdminMovieFormView(
                     modifier = Modifier.fillMaxWidth().height(46.dp),
                 ) {
                     Icon(Icons.Filled.CloudDownload, null, tint = Color(0xFFFFA056), modifier = Modifier.size(19.dp))
-                    Text("Buscar Torrents (Torrentio / YTS)", color = Color(0xFFFFA056), fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))
+                    Text("Buscar Fontes (Torrent / Anime / MP4 / MKV)", color = Color(0xFFFFA056), fontWeight = FontWeight.Bold, fontSize = 13.5.sp, modifier = Modifier.padding(start = 6.dp))
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2166,16 +2170,38 @@ private fun AdminMovieFormView(
             episode = epTarget?.number,
             onPickTorrent = { result ->
                 val idx = torrentEpisodeTargetIndex
+                val hasPtAudio = result.audioLanguages.any(::isPortugueseTag)
+                val hasPtSub = result.subtitleLanguages.any(::isPortugueseTag)
                 if (idx != null && idx in episodes.indices) {
                     val cur = episodes[idx]
-                    episodes = episodes.toMutableList().also {
-                        it[idx] = cur.copy(magnetUri = result.magnetUri, resolution = result.quality)
+                    episodes = episodes.toMutableList().also { list ->
+                        list[idx] = if (result.isDirectVideo) {
+                            cur.copy(
+                                videoUrls = (listOf(result.magnetUri) + cur.videoUrls).distinct(),
+                                resolution = result.quality,
+                                isDubbed = cur.isDubbed || hasPtAudio,
+                                isSubtitled = cur.isSubtitled || hasPtSub,
+                            )
+                        } else {
+                            cur.copy(
+                                magnetUri = result.magnetUri,
+                                resolution = result.quality,
+                                isDubbed = cur.isDubbed || hasPtAudio,
+                                isSubtitled = cur.isSubtitled || hasPtSub,
+                            )
+                        }
                     }
-                    onNotify("Magnet preenchido no T${cur.season} E${cur.number} (${result.quality})!")
+                    onNotify("${result.format} preenchido no T${cur.season} E${cur.number} (${result.quality})!")
                 } else {
-                    magnet = result.magnetUri
+                    if (result.isDirectVideo) {
+                        videoUrlList = (listOf(result.magnetUri) + videoUrlList.filter { it.isNotBlank() }).distinct()
+                    } else {
+                        magnet = result.magnetUri
+                    }
                     resolution = result.quality
-                    onNotify("Magnet preenchido (${result.quality})!")
+                    if (hasPtAudio) dubbed = true
+                    if (hasPtSub) subtitled = true
+                    onNotify("${result.format} preenchido (${result.quality} · ${result.source})!")
                 }
             },
             onDismiss = { showTorrentSearch = false },
@@ -2227,7 +2253,7 @@ private fun EpisodeEditor(
             modifier = Modifier.fillMaxWidth().height(44.dp),
         ) {
             Icon(Icons.Filled.CloudDownload, null, tint = Color(0xFFFFA056), modifier = Modifier.size(18.dp))
-            Text("Buscar Torrents para T${ep.season} E${ep.number}", color = Color(0xFFFFA056), fontWeight = FontWeight.Bold, fontSize = 13.5.sp, modifier = Modifier.padding(start = 6.dp))
+            Text("Buscar T${ep.season} E${ep.number} (Exato • Torrent / MP4 / MKV)", color = Color(0xFFFFA056), fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
         }
     }
 }
@@ -2333,6 +2359,45 @@ private fun MultiLinkEditor(
 }
 
 @Composable
+private fun TrailerSourceBadgeRow(url: String) {
+    val palette = LocalBrPlayPalette.current
+    if (url.isBlank()) return
+    val info = remember(url) { detectMediaSource(url) }
+    val tint = when {
+        info.isDirectVideo -> Color(0xFF30D158)
+        info.isYouTube -> Color(0xFFFF453A)
+        info.isTorrent -> Color(0xFFFFA056)
+        else -> Color(0xFF64D2FF)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(tint.copy(alpha = 0.12f))
+            .border(0.75.dp, tint.copy(alpha = 0.42f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Origem: ${info.label}${if (info.domain.isNotBlank() && info.domain != info.label) " (${info.domain})" else ""}",
+            color = tint,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = if (info.isDirectVideo) "Player Nativo" else info.format,
+            color = palette.textHigh,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+        )
+    }
+}
+
+@Composable
 private fun TmdbTrailerPickerSheet(
     repo: CatalogRepository,
     mediaType: String,
@@ -2372,9 +2437,9 @@ private fun TmdbTrailerPickerSheet(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                "Português (PT-BR) aparece primeiro, seguido por Inglês",
+                "Português (PT-BR) aparece primeiro • Origem identificada em cada item",
                 color = palette.textMid,
-                fontSize = 13.sp,
+                fontSize = 12.5.sp,
             )
             if (loading) {
                 Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
@@ -2382,20 +2447,26 @@ private fun TmdbTrailerPickerSheet(
                 }
             } else if (videos.isEmpty()) {
                 Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
-                    Text("Nenhum trailer do YouTube encontrado no TMDB.", color = palette.textMid, fontSize = 14.sp)
+                    Text("Nenhum trailer encontrado no TMDB.", color = palette.textMid, fontSize = 14.sp)
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().height(340.dp),
+                    modifier = Modifier.fillMaxWidth().height(360.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(videos, key = { it.key }) { v ->
+                    items(videos, key = { "${it.site}_${it.key}" }) { v ->
+                        val srcInfo = remember(v.youtubeUrl) { detectMediaSource(v.youtubeUrl) }
+                        val isPt = v.lang == "pt"
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(palette.card)
-                                .border(0.8.dp, palette.divider, RoundedCornerShape(14.dp))
+                                .border(
+                                    0.85.dp,
+                                    if (isPt) Color(0xFF30D158).copy(alpha = 0.50f) else palette.divider,
+                                    RoundedCornerShape(14.dp),
+                                )
                                 .clickable {
                                     onPickTrailer(v.youtubeUrl)
                                     onDismiss()
@@ -2406,21 +2477,45 @@ private fun TmdbTrailerPickerSheet(
                         ) {
                             Box(
                                 Modifier
-                                    .size(40.dp)
+                                    .size(42.dp)
                                     .clip(CircleShape)
                                     .background(RedNetflix.copy(alpha = 0.16f)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(Icons.Filled.Videocam, null, tint = RedNetflix, modifier = Modifier.size(20.dp))
                             }
-                            Column(Modifier.weight(1f)) {
-                                Text(v.name, color = palette.textHigh, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    "${Tmdb.languageLabel(v.lang)} • ${v.type}${if (v.official) " • Oficial" else ""}",
-                                    color = if (v.lang == "pt") Color(0xFF30D158) else palette.textMid,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = if (v.lang == "pt") FontWeight.Bold else FontWeight.Medium,
-                                )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(v.name, color = palette.textHigh, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        Modifier
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(Color(0xFFFF453A).copy(alpha = 0.18f))
+                                            .padding(horizontal = 6.dp, vertical = 1.5.dp),
+                                    ) {
+                                        Text(
+                                            "Origem: ${v.sourceLabel}",
+                                            color = Color(0xFFFF7D73),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
+                                    Text(
+                                        "${Tmdb.languageLabel(v.lang)} • ${v.type}${if (v.official) " • Oficial" else ""}",
+                                        color = if (isPt) Color(0xFF30D158) else palette.textMid,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (isPt) FontWeight.Bold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (srcInfo.domain.isNotBlank()) {
+                                    Text(
+                                        srcInfo.domain,
+                                        color = palette.textLow,
+                                        fontSize = 10.5.sp,
+                                    )
+                                }
                             }
                             Icon(Icons.Filled.ChevronRight, null, tint = palette.textLow)
                         }
@@ -2442,7 +2537,10 @@ private fun TorrentSearchSheet(
     onDismiss: () -> Unit,
 ) {
     val palette = LocalBrPlayPalette.current
+    val hasTargetEpisode = season != null && episode != null
     var searchTerm by remember(query) { mutableStateOf(query) }
+    var formatFilter by remember { mutableStateOf("all") }
+    var includeSeasonPacks by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<TorrentResult>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
 
@@ -2454,11 +2552,13 @@ private fun TorrentSearchSheet(
             mediaType = mediaType,
             season = season,
             episode = episode,
+            includeSeasonPacks = includeSeasonPacks,
+            formatFilter = formatFilter,
         )
         loading = false
     }
 
-    LaunchedEffect(Unit) { runSearch() }
+    LaunchedEffect(formatFilter, includeSeasonPacks) { runSearch() }
 
     val scope = rememberCoroutineScope()
 
@@ -2475,10 +2575,19 @@ private fun TorrentSearchSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                if (season != null && episode != null) "Buscar Torrents · T$season E$episode" else "Buscar Torrents",
+                if (hasTargetEpisode) "Buscar Episódio · T$season E$episode" else "Buscar Fontes (Multi-Servidor)",
                 color = palette.textHigh,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.ExtraBold,
+            )
+            Text(
+                if (hasTargetEpisode) {
+                    "Buscando EXATAMENTE T$season E$episode em Torrentio, AnimeTosho, TPB e Archive.org (MP4/MKV)"
+                } else {
+                    "Torrentio, AnimeTosho, TPB, YTS e Archive.org (Magnet, Torrent, MP4, MKV, WebM)"
+                },
+                color = palette.textMid,
+                fontSize = 12.sp,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 AdminField(searchTerm, { searchTerm = it }, "Título ou IMDb ID", modifier = Modifier.weight(1f))
@@ -2491,43 +2600,174 @@ private fun TorrentSearchSheet(
                     Icon(Icons.Filled.Search, null, tint = Color.White, modifier = Modifier.size(20.dp))
                 }
             }
+
+            // Filter chips + season-pack toggle
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                val filters = listOf(
+                    "all" to "Todos",
+                    "pt" to "PT-BR / Dual",
+                    "torrent" to "Magnet / Torrent",
+                    "direct" to "MP4 / MKV",
+                )
+                items(filters, key = { it.first }) { (key, label) ->
+                    val active = formatFilter == key
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (active) palette.accent else palette.card)
+                            .border(0.8.dp, if (active) palette.accent else palette.divider, CircleShape)
+                            .clickable { formatFilter = key }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            label,
+                            color = if (active) Color.White else palette.textHigh,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                if (hasTargetEpisode) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (includeSeasonPacks) Color(0xFFFFA056).copy(alpha = 0.25f) else palette.card)
+                                .border(0.8.dp, if (includeSeasonPacks) Color(0xFFFFA056) else palette.divider, CircleShape)
+                                .clickable { includeSeasonPacks = !includeSeasonPacks }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                if (includeSeasonPacks) "Pacotes: SIM" else "Pacotes: NÃO",
+                                color = if (includeSeasonPacks) Color(0xFFFFA056) else palette.textMid,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+            }
+
             if (loading) {
-                Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = palette.accent)
+                Box(Modifier.fillMaxWidth().height(190.dp), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(color = palette.accent)
+                        Text("Pesquisando em 5 fontes...", color = palette.textMid, fontSize = 13.sp)
+                    }
                 }
             } else if (results.isEmpty()) {
                 Box(Modifier.fillMaxWidth().height(140.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        "Nenhum torrent público encontrado. Para séries, confirme se o IMDb ID está preenchido.",
+                        if (hasTargetEpisode) {
+                            "Nenhum link exato para T$season E$episode encontrado com este filtro. Tente \"Todos\" ou ative \"Pacotes\"."
+                        } else {
+                            "Nenhuma fonte pública encontrada. Tente outro termo ou filtro."
+                        },
                         color = palette.textMid,
-                        fontSize = 14.sp,
+                        fontSize = 13.5.sp,
                     )
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().height(340.dp),
+                    modifier = Modifier.fillMaxWidth().height(360.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(results, key = { it.infoHash.ifBlank { it.magnetUri } }) { r ->
+                        val hasPt = r.hasPortuguese
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(palette.card)
-                                .border(0.8.dp, palette.divider, RoundedCornerShape(14.dp))
+                                .border(
+                                    0.9.dp,
+                                    when {
+                                        r.isExactEpisodeMatch && hasPt -> Color(0xFF30D158).copy(alpha = 0.65f)
+                                        r.isExactEpisodeMatch -> Color(0xFFFFA056).copy(alpha = 0.45f)
+                                        else -> palette.divider
+                                    },
+                                    RoundedCornerShape(14.dp),
+                                )
                                 .clickable {
                                     onPickTorrent(r)
                                     onDismiss()
                                 }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                .padding(horizontal = 13.dp, vertical = 11.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Text(r.title, color = palette.textHigh, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(r.quality, color = Color(0xFFFFA056), fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold)
-                                if (r.size.isNotBlank()) Text(r.size, color = palette.textMid, fontSize = 12.5.sp)
-                                Text("Seeds: ${r.seeders}", color = Color(0xFF30D158), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                                Text(r.source, color = palette.accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                // Format badge
+                                val fmtColor = if (r.isDirectVideo) Color(0xFF64D2FF) else Color(0xFFFFA056)
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(fmtColor.copy(alpha = 0.18f))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                ) {
+                                    Text(r.format, color = fmtColor, fontSize = 10.sp, fontWeight = FontWeight.Black)
+                                }
+                                if (r.isExactEpisodeMatch && hasTargetEpisode) {
+                                    Box(
+                                        Modifier
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(Color(0xFF30D158).copy(alpha = 0.20f))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    ) {
+                                        Text("T$season E$episode ✓", color = Color(0xFF30D158), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                                    }
+                                } else if (r.isSeasonPack) {
+                                    Box(
+                                        Modifier
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(Color(0xFFFF453A).copy(alpha = 0.18f))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    ) {
+                                        Text("PACOTE TEMP.", color = Color(0xFFFF6961), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                                    }
+                                }
+                                Text(r.quality, color = palette.textHigh, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                                if (r.size.isNotBlank()) Text(r.size, color = palette.textMid, fontSize = 11.sp)
+                                if (!r.isDirectVideo) {
+                                    Text("S:${r.seeders}", color = Color(0xFF30D158), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Text(r.source, color = palette.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Text(
+                                r.title,
+                                color = palette.textHigh,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (r.audioLanguages.isNotEmpty() || r.subtitleLanguages.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    if (r.audioLanguages.isNotEmpty()) {
+                                        val isPtA = r.audioLanguages.any(::isPortugueseTag)
+                                        Text(
+                                            "Áudio: ${r.audioLanguages.joinToString(" • ")}",
+                                            color = if (isPtA) Color(0xFF30D158) else palette.textMid,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = if (isPtA) FontWeight.Bold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (r.subtitleLanguages.isNotEmpty()) {
+                                        val isPtS = r.subtitleLanguages.any(::isPortugueseTag)
+                                        Text(
+                                            "Legendas: ${r.subtitleLanguages.joinToString(" • ")}",
+                                            color = if (isPtS) Color(0xFF64D2FF) else palette.textMid,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = if (isPtS) FontWeight.Bold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

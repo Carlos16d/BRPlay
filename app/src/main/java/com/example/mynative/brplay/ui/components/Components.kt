@@ -213,12 +213,12 @@ fun DockBar(
     )
 
     val capsuleHeight: Dp by animateDpAsState(
-        targetValue = if (compact) 58.dp else 72.dp,
+        targetValue = if (compact) 58.dp else 70.dp,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
         label = "capsuleHeight",
     )
     val maxBarWidth: Dp by animateDpAsState(
-        targetValue = if (compact) 316.dp else 368.dp,
+        targetValue = if (compact) 316.dp else 372.dp,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
         label = "capsuleMaxWidth",
     )
@@ -234,13 +234,14 @@ fun DockBar(
     )
 
     val iconSize: Dp by animateDpAsState(
-        targetValue = if (compact) 23.dp else 27.dp,
+        targetValue = if (compact) 22.dp else 25.dp,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = 380f),
         label = "dockIconSize",
     )
 
-    val activeColor = if (palette.isLight) palette.accent else Color(0xFFFFA056)
-    val inactiveColor = if (palette.isLight) Color(0xFF424A56) else Color.White.copy(alpha = 0.86f)
+    val activeColor = if (palette.isLight) Color(0xFF0A84FF) else Color(0xFFFFA056)
+    val inactiveColor = if (palette.isLight) Color(0xFF3C424D) else Color.White.copy(alpha = 0.76f)
+    val moveStretch = (kotlin.math.abs(animatedPos - targetFraction) * 0.14f).coerceIn(0f, 0.12f)
 
     Box(
         modifier = modifier
@@ -254,20 +255,41 @@ fun DockBar(
         GlassSurface(
             modifier = Modifier
                 .widthIn(max = maxBarWidth)
-                .fillMaxWidth(if (compact) 0.80f else 0.92f)
+                .fillMaxWidth(if (compact) 0.78f else 0.90f)
                 .height(capsuleHeight),
             shape = CircleShape,
             cornerRadius = capsuleHeight / 2,
-            glassOpacity = glassOpacity.coerceAtLeast(32),
-            blurDp = 6.dp,
-            refractionDp = 28.dp,
+            glassOpacity = glassOpacity.coerceAtLeast(38),
+            blurDp = 8.dp,
+            refractionDp = 24.dp,
             backdrop = backdrop,
             contentAlignment = Alignment.Center,
         ) {
+            // Subtle inner dark/light tint veil to give authentic Apple Liquid Glass depth & contrast
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            if (palette.isLight) {
+                                listOf(
+                                    Color.White.copy(alpha = 0.44f),
+                                    Color(0xFFF2F4F9).copy(alpha = 0.56f),
+                                )
+                            } else {
+                                listOf(
+                                    Color(0xFF1F2128).copy(alpha = 0.52f),
+                                    Color(0xFF0E0F14).copy(alpha = 0.66f),
+                                )
+                            }
+                        )
+                    ),
+            )
+
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 5.dp, vertical = 4.dp)
+                    .padding(horizontal = 5.dp, vertical = 5.dp)
                     .pointerInput(allTabs) {
                         detectHorizontalDragGestures(
                             onDragStart = { offset ->
@@ -291,65 +313,77 @@ fun DockBar(
             ) {
                 val cellWidth = maxWidth / allTabs.size
 
-                // Subtle luminous caustic glow tracking the droplet lens
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .drawBehind {
-                            val cx = size.width * ((animatedPos + 0.5f) / allTabs.size)
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        activeColor.copy(alpha = (if (palette.isLight) 0.14f else 0.22f) + lift * 0.14f),
-                                        Color.Transparent,
-                                    ),
-                                    center = Offset(cx, size.height * 0.5f),
-                                    radius = size.height * 1.15f,
-                                ),
-                                center = Offset(cx, size.height * 0.5f),
-                                radius = size.height * 1.15f,
-                            )
-                        },
-                )
-
-                // CNDY1390-style lift-on-press liquid lens pill inside the capsule
+                // Crisp Apple Liquid Glass active pill — tightly fitted to one tab (ZERO neighbor bleed!)
                 Box(
                     modifier = Modifier
                         .offset(x = cellWidth * animatedPos)
                         .width(cellWidth)
                         .fillMaxHeight()
+                        .padding(horizontal = 2.dp, vertical = 1.dp)
                         .graphicsLayer {
-                            scaleX = 1f + lift * 0.08f
-                            scaleY = 1f + lift * 0.12f
+                            scaleX = 1f + lift * 0.05f + moveStretch
+                            scaleY = 1f + lift * 0.07f - moveStretch * 0.35f
                         }
+                        .shadow(
+                            elevation = if (palette.isLight) 6.dp else 10.dp,
+                            shape = CircleShape,
+                            ambientColor = activeColor.copy(alpha = 0.18f),
+                            spotColor = Color.Black.copy(alpha = 0.55f),
+                        )
                         .clip(CircleShape)
                         .background(
                             Brush.verticalGradient(
                                 if (palette.isLight) {
                                     listOf(
-                                        Color.White.copy(alpha = 0.80f + lift * 0.14f),
-                                        activeColor.copy(alpha = 0.12f + lift * 0.06f),
+                                        Color.White.copy(alpha = 0.94f),
+                                        Color(0xFFEAF2FF).copy(alpha = 0.80f),
                                     )
                                 } else {
                                     listOf(
-                                        Color.White.copy(alpha = 0.24f + lift * 0.14f),
-                                        Color.White.copy(alpha = 0.10f + lift * 0.06f),
+                                        Color.White.copy(alpha = 0.22f + lift * 0.10f),
+                                        Color.White.copy(alpha = 0.09f + lift * 0.04f),
+                                        activeColor.copy(alpha = 0.12f + lift * 0.05f),
                                     )
                                 }
                             )
                         )
                         .border(
-                            width = 0.8.dp,
+                            width = 0.9.dp,
                             brush = Brush.verticalGradient(
                                 if (palette.isLight) {
-                                    listOf(Color.White.copy(alpha = 0.96f), activeColor.copy(alpha = 0.25f))
+                                    listOf(
+                                        Color.White.copy(alpha = 1f),
+                                        Color.Black.copy(alpha = 0.08f),
+                                    )
                                 } else {
-                                    listOf(Color.White.copy(alpha = 0.48f), activeColor.copy(alpha = 0.22f))
+                                    listOf(
+                                        Color.White.copy(alpha = 0.58f),
+                                        Color.White.copy(alpha = 0.10f),
+                                        activeColor.copy(alpha = 0.34f),
+                                    )
                                 }
                             ),
                             shape = CircleShape,
                         ),
-                )
+                ) {
+                    // Upper glass meniscus specular highlight arc
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.76f)
+                            .height(10.dp)
+                            .align(Alignment.TopCenter)
+                            .padding(top = 2.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.White.copy(alpha = if (palette.isLight) 0.72f else 0.26f),
+                                        Color.Transparent,
+                                    )
+                                )
+                            ),
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxSize(),
@@ -613,11 +647,25 @@ fun Badge(text: String, color: Color, modifier: Modifier = Modifier) {
     Box(
         modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(color)
-            .padding(horizontal = 7.dp, vertical = 2.5.dp),
+            .background(Color.Black.copy(alpha = 0.56f))
+            .border(0.75.dp, color.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+        Text(
+            text = text,
+            color = if (color == Color.White || color.alpha < 0.5f) Color.White else color.copy(alpha = 1f).let {
+                Color(
+                    red = (it.red * 0.45f + 0.55f).coerceAtMost(1f),
+                    green = (it.green * 0.45f + 0.55f).coerceAtMost(1f),
+                    blue = (it.blue * 0.45f + 0.55f).coerceAtMost(1f),
+                    alpha = 1f,
+                )
+            },
+            fontSize = 10.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.35.sp,
+        )
     }
 }
 
@@ -628,21 +676,36 @@ fun MovieCard(movie: Movie, onClick: () -> Unit, modifier: Modifier = Modifier) 
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.93f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 460f),
+        animationSpec = spring(dampingRatio = 0.56f, stiffness = 460f),
         label = "cardScale",
     )
 
     Box(
         modifier
-            .width(136.dp)
+            .width(142.dp)
             .aspectRatio(0.667f)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(RoundedCornerShape(14.dp))
+            .shadow(
+                elevation = if (palette.isLight) 8.dp else 12.dp,
+                shape = RoundedCornerShape(16.dp),
+                ambientColor = Color.Black.copy(alpha = 0.28f),
+                spotColor = Color.Black.copy(alpha = 0.52f),
+            )
+            .clip(RoundedCornerShape(16.dp))
             .background(palette.card)
-            .border(0.75.dp, palette.divider, RoundedCornerShape(14.dp))
+            .border(
+                width = 0.75.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (palette.isLight) 0.55f else 0.22f),
+                        Color.White.copy(alpha = if (palette.isLight) 0.12f else 0.05f),
+                    )
+                ),
+                shape = RoundedCornerShape(16.dp),
+            )
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -664,22 +727,36 @@ fun MovieCard(movie: Movie, onClick: () -> Unit, modifier: Modifier = Modifier) 
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(54.dp)
+                .height(62.dp)
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.84f))
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.80f))
                     )
                 ),
         )
+        if (movie.isNew) {
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(7.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xFFE50914))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                Text("NOVO", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 0.4.sp)
+            }
+        }
         Row(
             Modifier.align(Alignment.BottomStart).padding(7.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (movie.resolution.isNotBlank()) Badge(movie.resolution.uppercase(), palette.accent)
-            if (movie.isDubbed) Badge("DUB", Color(0xFFE67E22))
-            if (movie.isSubtitled) Badge("LEG", Color(0xFF8E44AD))
-            if (movie.isNew) Badge("NOVO", Color(0xFFE50914))
+            if (movie.resolution.isNotBlank()) Badge(movie.resolution.uppercase(), Color(0xFF64D2FF))
+            when {
+                movie.isDubbed && movie.isSubtitled -> Badge("DUAL", Color(0xFFFFA056))
+                movie.isDubbed -> Badge("PT-BR", Color(0xFF30D158))
+                movie.isSubtitled -> Badge("LEG", Color(0xFFBF5AF2))
+            }
         }
     }
 }

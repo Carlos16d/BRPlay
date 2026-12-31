@@ -42,6 +42,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -1225,8 +1227,49 @@ private fun TrackPickerRow(label: String, selected: Boolean, onClick: () -> Unit
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Unit) {
-    val embedUrl = "https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&playsinline=1&rel=0&modestbranding=1&fs=1"
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    var paused by remember(videoId) { mutableStateOf(false) }
+    var muted by remember(videoId) { mutableStateOf(false) }
+    var controlsVisible by remember(videoId) { mutableStateOf(true) }
+    var webViewRef by remember(videoId) { mutableStateOf<WebView?>(null) }
+
+    val html = remember(videoId) {
+        """
+        <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+        <style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000;}
+        iframe{position:absolute;top:-10%;left:-5%;width:110%;height:120%;border:0;pointer-events:none;}</style>
+        </head><body>
+        <iframe id="yt" src="https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&mute=0&controls=0&modestbranding=1&rel=0&showinfo=0&iv_load_policy=3&disablekb=1&fs=0&playsinline=1&enablejsapi=1"
+        allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+        </body></html>
+        """.trimIndent()
+    }
+
+    LaunchedEffect(webViewRef, paused, muted) {
+        val wv = webViewRef ?: return@LaunchedEffect
+        val playCmd = if (paused) "pauseVideo" else "playVideo"
+        val muteCmd = if (muted) "mute" else "unMute"
+        wv.evaluateJavascript(
+            "try{var f=document.getElementById('yt');if(f&&f.contentWindow){f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"$playCmd\",\"args\":[]}','*');f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"$muteCmd\",\"args\":[]}','*');}}catch(e){}",
+            null,
+        )
+    }
+
+    LaunchedEffect(controlsVisible, paused) {
+        if (controlsVisible && !paused) {
+            delay(4000)
+            controlsVisible = false
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { controlsVisible = !controlsVisible },
+    ) {
         AndroidView(
             factory = { ctx ->
                 WebView(ctx).apply {
@@ -1236,49 +1279,96 @@ private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Uni
                     settings.mediaPlaybackRequiresUserGesture = false
                     webChromeClient = WebChromeClient()
                     webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                            val host = request?.url?.host?.lowercase().orEmpty()
-                            return !(host.contains("youtube") || host.contains("googlevideo") || host.contains("ytimg"))
-                        }
+                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
                     }
-                    loadUrl(embedUrl, mapOf("Referer" to "https://www.youtube-nocookie.com/"))
+                    loadDataWithBaseURL("https://www.youtube-nocookie.com/", html, "text/html", "utf-8", null)
+                    webViewRef = this
                 }
             },
-            modifier = Modifier.fillMaxSize().statusBarsPadding().safeDrawingPadding(),
+            modifier = Modifier.fillMaxSize(),
             onRelease = { webView ->
+                webViewRef = null
                 webView.stopLoading()
                 webView.destroy()
             },
         )
-        Row(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.80f),
-                        1f to Color.Transparent,
-                    )
-                )
-                .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+
+        AnimatedVisibility(
+            visible = controlsVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize(),
         ) {
-            IconButton(
-                onClick = onBack,
-                modifier = Modifier.size(48.dp).background(Color.White.copy(alpha = 0.18f), CircleShape),
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.80f),
+                            0.28f to Color.Transparent,
+                            0.72f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.84f),
+                        )
+                    )
+                    .statusBarsPadding()
+                    .safeDrawingPadding(),
             ) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White, modifier = Modifier.size(26.dp))
+                Row(
+                    modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.size(48.dp).background(Color.White.copy(alpha = 0.16f), CircleShape),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White, modifier = Modifier.size(26.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            title,
+                            color = Color.White,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFFFF453A)))
+                            Text("Origem: YouTube (Player BRPlay)", color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    IconButton(
+                        onClick = { muted = !muted },
+                        modifier = Modifier.size(46.dp).background(Color.White.copy(alpha = 0.16f), CircleShape),
+                    ) {
+                        Icon(
+                            if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                            "Som",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+
+                IconButton(
+                    onClick = { paused = !paused },
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(74.dp)
+                        .background(Color.White.copy(alpha = 0.92f), CircleShape),
+                ) {
+                    Icon(
+                        if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                        "Play/Pause",
+                        tint = Color.Black,
+                        modifier = Modifier.size(42.dp),
+                    )
+                }
             }
-            Spacer(Modifier.width(12.dp))
-            Text(
-                title,
-                color = Color.White,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }

@@ -202,7 +202,11 @@ fun HomeScreen(
             item {
                 val showCustomBanner = activeFilter == "home" && (data.banner.imageUrl.isNotBlank() || data.banner.title.isNotBlank())
                 if (showCustomBanner || feature != null) {
-                    val savedKey = feature?.id ?: feature?.title ?: data.banner.title
+                    val bannerMatchesFeature = !showCustomBanner ||
+                        (feature != null && data.banner.title.isNotBlank() &&
+                            feature.title.equals(data.banner.title, ignoreCase = true))
+                    val bannerFeature = if (bannerMatchesFeature) feature else null
+                    val savedKey = bannerFeature?.id ?: bannerFeature?.title ?: feature?.id ?: data.banner.title
                     val inList = savedKey.isNotBlank() && myListIds.contains(savedKey)
                     val resolvedLogoPos = if (showCustomBanner && data.banner.logoUrl.isNotBlank()) {
                         data.banner.logoPosition
@@ -213,19 +217,19 @@ fun HomeScreen(
                         bannerImage = if (showCustomBanner) data.banner.imageUrl.ifBlank { feature?.backdropUrl?.ifBlank { feature.imageUrl }.orEmpty() }
                         else feature?.backdropUrl?.ifBlank { feature.imageUrl }.orEmpty(),
                         posterFallback = feature?.imageUrl.orEmpty(),
-                        logoUrl = if (showCustomBanner) data.banner.logoUrl.ifBlank { feature?.logoUrl.orEmpty() } else feature?.logoUrl.orEmpty(),
+                        logoUrl = if (showCustomBanner) data.banner.logoUrl.ifBlank { bannerFeature?.logoUrl.orEmpty() } else feature?.logoUrl.orEmpty(),
                         logoPosition = resolvedLogoPos,
                         title = if (showCustomBanner) data.banner.title.ifBlank { feature?.title.orEmpty() } else feature?.title.orEmpty(),
-                        subtitle = if (showCustomBanner) data.banner.subtitle.ifBlank { feature?.genre.orEmpty() } else feature?.genre.orEmpty(),
-                        feature = feature,
+                        subtitle = if (showCustomBanner) data.banner.subtitle.ifBlank { bannerFeature?.genre.orEmpty() } else feature?.genre.orEmpty(),
+                        feature = bannerFeature,
                         inMyList = inList,
                         onToggleList = {
                             if (savedKey.isNotBlank()) {
                                 if (inList) myListIds.remove(savedKey) else myListIds.add(savedKey)
                             }
                         },
-                        onPlay = { if (feature != null) onPlay(feature) else onAdmin() },
-                        onOpen = { if (feature != null) onOpen(feature) else onAdmin() },
+                        onPlay = { if (bannerFeature != null) onPlay(bannerFeature) else if (feature != null) onPlay(feature) else onAdmin() },
+                        onOpen = { if (bannerFeature != null) onOpen(bannerFeature) else if (feature != null) onOpen(feature) else onAdmin() },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     )
                 } else if (activeFilter == "home") {
