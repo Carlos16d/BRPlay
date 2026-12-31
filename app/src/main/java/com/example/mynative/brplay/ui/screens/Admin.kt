@@ -43,14 +43,17 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -88,14 +91,19 @@ import com.example.mynative.brplay.data.AvatarCatalog
 import com.example.mynative.brplay.data.Banner
 import com.example.mynative.brplay.data.CatalogRepository
 import com.example.mynative.brplay.data.Episode
+import com.example.mynative.brplay.data.LOGO_POSITIONS
 import com.example.mynative.brplay.data.Movie
 import com.example.mynative.brplay.data.PageDef
 import com.example.mynative.brplay.data.Profile
 import com.example.mynative.brplay.data.Tmdb
 import com.example.mynative.brplay.data.TmdbMediaImages
 import com.example.mynative.brplay.data.TmdbPosterOption
+import com.example.mynative.brplay.data.TmdbVideoOption
+import com.example.mynative.brplay.data.TorrentResult
+import com.example.mynative.brplay.data.TorrentSearch
 import com.example.mynative.brplay.data.defaultPages
 import com.example.mynative.brplay.ui.components.GlassSurface
+import com.example.mynative.brplay.ui.components.logoPositionAlignment
 import com.example.mynative.brplay.ui.theme.LocalBrPlayPalette
 import com.example.mynative.brplay.ui.theme.RedNetflix
 import kotlinx.coroutines.launch
@@ -713,11 +721,14 @@ private fun AdminBannerEditor(
     var genre by remember(initial) { mutableStateOf(initial.genre) }
     var imageUrl by remember(initial) { mutableStateOf(initial.imageUrl) }
     var logoUrl by remember(initial) { mutableStateOf(initial.logoUrl) }
+    var logoPosition by remember(initial) { mutableStateOf(initial.logoPosition.ifBlank { "bottom_center" }) }
     var trailerUrl by remember(initial) { mutableStateOf(initial.trailerUrl) }
     var search by remember { mutableStateOf("") }
     var matches by remember { mutableStateOf<List<Movie>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var pickerTarget by remember { mutableStateOf<Pair<Movie, MediaTab>?>(null) }
+    var lastPickedMovie by remember { mutableStateOf<Movie?>(null) }
+    var showTrailerPicker by remember { mutableStateOf(false) }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -729,24 +740,37 @@ private fun AdminBannerEditor(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(210.dp)
+                        .height(220.dp)
                         .clip(RoundedCornerShape(20.dp))
-                        .border(0.8.dp, palette.divider, RoundedCornerShape(20.dp)),
+                        .border(0.9.dp, palette.divider, RoundedCornerShape(20.dp)),
                 ) {
                     AsyncImage(imageUrl, "Preview", Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                     Box(
                         Modifier.fillMaxSize().background(
-                            Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)))
+                            Brush.verticalGradient(
+                                0f to if (logoPosition.startsWith("top")) Color.Black.copy(alpha = 0.48f) else Color.Transparent,
+                                0.5f to Color.Black.copy(alpha = 0.16f),
+                                1f to Color.Black.copy(alpha = 0.88f),
+                            )
                         )
                     )
-                    Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
-                        if (logoUrl.isNotBlank()) {
-                            AsyncImage(logoUrl, "Logo", Modifier.height(42.dp).width(160.dp), contentScale = ContentScale.Fit)
-                        } else {
-                            Text(title.ifBlank { "Prévia do Banner" }, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold)
-                        }
-                        if (subtitle.isNotBlank()) {
-                            Text(subtitle, color = Color.White.copy(alpha = 0.8f), fontSize = 12.5.sp)
+                    if (logoUrl.isNotBlank()) {
+                        AsyncImage(
+                            logoUrl,
+                            "Logo",
+                            Modifier
+                                .align(logoPositionAlignment(logoPosition))
+                                .padding(horizontal = 16.dp, vertical = if (logoPosition == "center") 0.dp else 18.dp)
+                                .height(48.dp)
+                                .width(172.dp),
+                            contentScale = ContentScale.Fit,
+                        )
+                    } else {
+                        Column(Modifier.align(logoPositionAlignment(logoPosition)).padding(16.dp)) {
+                            Text(title.ifBlank { "Prévia do Banner" }, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                            if (subtitle.isNotBlank()) {
+                                Text(subtitle, color = Color.White.copy(alpha = 0.86f), fontSize = 13.sp)
+                            }
                         }
                     }
                 }
@@ -786,6 +810,7 @@ private fun AdminBannerEditor(
                                         title = m.title
                                         subtitle = listOf(m.year, m.rating).filter { it.isNotBlank() }.joinToString(" • ")
                                         genre = m.genre
+                                        lastPickedMovie = m
                                         if (m.tmdbId != null) pickerTarget = m to MediaTab.Logo
                                     },
                             ) {
@@ -804,13 +829,33 @@ private fun AdminBannerEditor(
         }
 
         item {
+            AdminSectionCard("Posição do Logo no Banner", "Escolha onde o logotipo aparece no banner principal") {
+                LogoPositionSelector(
+                    selected = logoPosition,
+                    onSelect = { logoPosition = it },
+                )
+            }
+        }
+
+        item {
             AdminSectionCard("Dados do Banner") {
                 AdminField(title, { title = it }, "Título")
                 AdminField(subtitle, { subtitle = it }, "Subtítulo")
                 AdminField(genre, { genre = it }, "Gêneros")
                 AdminField(imageUrl, { imageUrl = it }, "URL da Capa / Fundo")
                 AdminField(logoUrl, { logoUrl = it }, "URL do Logotipo (opcional)")
-                AdminField(trailerUrl, { trailerUrl = it }, "URL do Trailer ou Vídeo (.mp4 / magnet)")
+                AdminField(trailerUrl, { trailerUrl = it }, "URL do Trailer (YouTube / .mp4 / magnet)")
+                if (lastPickedMovie?.tmdbId != null) {
+                    Button(
+                        onClick = { showTrailerPicker = true },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent.copy(alpha = 0.16f)),
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                    ) {
+                        Icon(Icons.Filled.Videocam, null, tint = palette.accent, modifier = Modifier.size(19.dp))
+                        Text("Buscar Trailers (PT-BR / YouTube)", color = palette.accent, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))
+                    }
+                }
             }
         }
 
@@ -824,15 +869,16 @@ private fun AdminBannerEditor(
                             genre = genre.trim(),
                             imageUrl = imageUrl.trim(),
                             logoUrl = logoUrl.trim(),
+                            logoPosition = logoPosition,
                             trailerUrl = trailerUrl.trim(),
                         )
                     )
                 },
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(containerColor = RedNetflix),
-                modifier = Modifier.fillMaxWidth().height(52.dp),
+                modifier = Modifier.fillMaxWidth().height(54.dp),
             ) {
-                Text("Salvar Banner", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.5.sp)
+                Text("Salvar Banner", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             }
         }
         item { Spacer(Modifier.height(26.dp)) }
@@ -850,6 +896,19 @@ private fun AdminBannerEditor(
             onPickLogo = { logoUrl = it },
             onPickBackdrop = { imageUrl = it },
             onDismiss = { pickerTarget = null },
+        )
+    }
+
+    val trailerTarget = lastPickedMovie
+    val trailerTmdbId = trailerTarget?.tmdbId
+    if (showTrailerPicker && trailerTarget != null && trailerTmdbId != null) {
+        TmdbTrailerPickerSheet(
+            repo = repo,
+            mediaType = trailerTarget.mediaType,
+            tmdbId = trailerTmdbId,
+            title = trailerTarget.title,
+            onPickTrailer = { url -> trailerUrl = url },
+            onDismiss = { showTrailerPicker = false },
         )
     }
 }
@@ -1579,10 +1638,12 @@ private fun AdminMovieFormView(
     var country by remember(initial) { mutableStateOf(initial.country) }
     var rating by remember(initial) { mutableStateOf(initial.rating) }
     var resolution by remember(initial) { mutableStateOf(initial.resolution.ifBlank { "FHD" }) }
+    var logoPosition by remember(initial) { mutableStateOf(initial.logoPosition.ifBlank { "bottom_center" }) }
+    var imdbId by remember(initial) { mutableStateOf(initial.imdbId) }
     var trailerUrl by remember(initial) { mutableStateOf(initial.trailerUrl) }
-    var directUrls by remember(initial) { mutableStateOf(initial.videoUrls.joinToString("\n")) }
-    var audioUrls by remember(initial) { mutableStateOf(initial.audioUrls.joinToString("\n")) }
-    var subtitleUrls by remember(initial) { mutableStateOf(initial.subtitleUrls.joinToString("\n")) }
+    var videoUrlList by remember(initial) { mutableStateOf(initial.videoUrls.ifEmpty { listOf("") }) }
+    var audioUrlList by remember(initial) { mutableStateOf(initial.audioUrls) }
+    var subtitleUrlList by remember(initial) { mutableStateOf(initial.subtitleUrls) }
     var magnet by remember(initial) { mutableStateOf(initial.magnetUri.orEmpty()) }
     var torrent by remember(initial) { mutableStateOf(initial.torrentUrl.orEmpty()) }
     var dubbed by remember(initial) { mutableStateOf(initial.isDubbed) }
@@ -1594,14 +1655,20 @@ private fun AdminMovieFormView(
     var selectedSeason by remember { mutableIntStateOf(initialSeasonNumbers.firstOrNull() ?: episodes.firstOrNull()?.season ?: 1) }
     var importingEpisodes by remember { mutableStateOf(false) }
     var mediaPickerTab by remember { mutableStateOf<MediaTab?>(null) }
+    var showTrailerPicker by remember { mutableStateOf(false) }
+    var showTorrentSearch by remember { mutableStateOf(false) }
+    var torrentEpisodeTargetIndex by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(initial.tmdbId, initial.mediaType) {
         val tid = initial.tmdbId
-        if (tid != null && (initial.mediaType == "tv" || episodes.isNotEmpty()) && seasonNumbers.isEmpty()) {
-            val meta = repo.fetchTmdbDetails("tv", tid, initial.imageUrl, section, pageName)
-            if (meta != null && meta.seasonNumbers.isNotEmpty()) {
-                seasonNumbers = meta.seasonNumbers
-                if (selectedSeason !in meta.seasonNumbers) selectedSeason = meta.seasonNumbers.first()
+        if (tid != null && ((initial.mediaType == "tv" || episodes.isNotEmpty()) && seasonNumbers.isEmpty() || imdbId.isBlank())) {
+            val meta = repo.fetchTmdbDetails(if (initial.mediaType == "tv") "tv" else "movie", tid, initial.imageUrl, section, pageName)
+            if (meta != null) {
+                if (imdbId.isBlank() && meta.movie.imdbId.isNotBlank()) imdbId = meta.movie.imdbId
+                if (meta.seasonNumbers.isNotEmpty()) {
+                    seasonNumbers = meta.seasonNumbers
+                    if (selectedSeason !in meta.seasonNumbers) selectedSeason = meta.seasonNumbers.first()
+                }
             }
         }
     }
@@ -1619,6 +1686,8 @@ private fun AdminMovieFormView(
         title = title.trim().ifBlank { "Sem título" },
         imageUrl = imageUrl.trim(),
         logoUrl = logoUrl.trim(),
+        logoPosition = logoPosition,
+        imdbId = imdbId.trim(),
         backdropUrl = backdropUrl.trim(),
         trailerUrl = trailerUrl.trim(),
         description = description.trim(),
@@ -1627,9 +1696,9 @@ private fun AdminMovieFormView(
         country = country.trim(),
         rating = rating.trim(),
         resolution = resolution.trim().ifBlank { "FHD" },
-        videoUrls = directUrls.lines().map { it.trim() }.filter { it.isNotBlank() },
-        audioUrls = audioUrls.lines().map { it.trim() }.filter { it.isNotBlank() },
-        subtitleUrls = subtitleUrls.lines().map { it.trim() }.filter { it.isNotBlank() },
+        videoUrls = videoUrlList.map { it.trim() }.filter { it.isNotBlank() },
+        audioUrls = audioUrlList.map { it.trim() }.filter { it.isNotBlank() },
+        subtitleUrls = subtitleUrlList.map { it.trim() }.filter { it.isNotBlank() },
         magnetUri = magnet.trim().ifBlank { null },
         torrentUrl = torrent.trim().ifBlank { null },
         episodes = episodes,
@@ -1693,16 +1762,23 @@ private fun AdminMovieFormView(
                                     .background(palette.accent.copy(alpha = 0.14f))
                                     .border(0.75.dp, palette.accent.copy(alpha = 0.35f), CircleShape)
                                     .clickable { mediaPickerTab = t }
-                                    .padding(vertical = 9.dp),
+                                    .padding(vertical = 10.dp),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(Icons.Filled.Image, null, tint = palette.accent, modifier = Modifier.size(15.dp))
-                                Text(t.label, color = palette.accent, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
+                                Icon(Icons.Filled.Image, null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                                Text(t.label, color = palette.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
                             }
                         }
                     }
                 }
+
+                Spacer(Modifier.height(4.dp))
+                Text("Posição do Logo no Banner", color = palette.textMid, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                LogoPositionSelector(
+                    selected = logoPosition,
+                    onSelect = { logoPosition = it },
+                )
             }
         }
 
@@ -1797,9 +1873,9 @@ private fun AdminMovieFormView(
             }
         }
 
-        // Metadata Card
+        // Metadata + Multi-Link + Trailer & Torrent Picker Card
         item {
-            AdminSectionCard("Informações e Links") {
+            AdminSectionCard("Informações, Links e Fontes") {
                 AdminField(title, { title = it }, "Título")
                 AdminField(imageUrl, { imageUrl = it }, "URL da Capa (poster)")
                 AdminField(logoUrl, { logoUrl = it }, "URL do Logo (PNG transparente)")
@@ -1813,20 +1889,65 @@ private fun AdminMovieFormView(
                     AdminField(genre, { genre = it }, "Gênero", modifier = Modifier.weight(1.4f))
                     AdminField(country, { country = it }, "País", modifier = Modifier.weight(1f))
                 }
+                AdminField(imdbId, { imdbId = it }, "IMDb ID (opcional, ex.: tt1234567 — usado no Torrentio)")
                 AdminField(description, { description = it }, "Sinopse", singleLine = false, maxLines = 4, modifier = Modifier.height(96.dp))
-                AdminField(trailerUrl, { trailerUrl = it }, "URL do Trailer (opcional)")
-                AdminField(directUrls, { directUrls = it }, "URLs diretas (.mp4 / .m3u8, uma por linha)", singleLine = false, maxLines = 3, modifier = Modifier.height(82.dp))
-                AdminField(audioUrls, { audioUrls = it }, "Áudios extras (.mp3/.m4a)", singleLine = false, maxLines = 2, modifier = Modifier.height(68.dp))
-                AdminField(subtitleUrls, { subtitleUrls = it }, "Legendas extras (.srt/.vtt)", singleLine = false, maxLines = 2, modifier = Modifier.height(68.dp))
+
+                AdminField(trailerUrl, { trailerUrl = it }, "URL do Trailer (YouTube / .mp4)")
+                if (initial.tmdbId != null) {
+                    Button(
+                        onClick = { showTrailerPicker = true },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent.copy(alpha = 0.16f)),
+                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                    ) {
+                        Icon(Icons.Filled.Videocam, null, tint = palette.accent, modifier = Modifier.size(19.dp))
+                        Text("Buscar Trailers (PT-BR / YouTube)", color = palette.accent, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+                MultiLinkEditor(
+                    title = "Links de vídeo (.mp4 / .m3u8)",
+                    placeholder = "Link do vídeo",
+                    links = videoUrlList,
+                    onChange = { videoUrlList = it },
+                )
+                MultiLinkEditor(
+                    title = "Links de áudio (.mp3 / .m4a)",
+                    placeholder = "Link do áudio",
+                    links = audioUrlList,
+                    onChange = { audioUrlList = it },
+                )
+                MultiLinkEditor(
+                    title = "Links de legenda (.srt / .vtt)",
+                    placeholder = "Link da legenda",
+                    links = subtitleUrlList,
+                    onChange = { subtitleUrlList = it },
+                )
+
+                Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AdminField(magnet, { magnet = it }, "Magnet link", modifier = Modifier.weight(1f))
                     AdminField(torrent, { torrent = it }, ".torrent", modifier = Modifier.weight(1f))
                 }
+                Button(
+                    onClick = {
+                        torrentEpisodeTargetIndex = null
+                        showTorrentSearch = true
+                    },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFA056).copy(alpha = 0.20f)),
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                ) {
+                    Icon(Icons.Filled.CloudDownload, null, tint = Color(0xFFFFA056), modifier = Modifier.size(19.dp))
+                    Text("Buscar Torrents (Torrentio / YTS)", color = Color(0xFFFFA056), fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.padding(start = 6.dp))
+                }
+
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val cbColors = CheckboxDefaults.colors(checkedColor = palette.accent, checkmarkColor = Color.White, uncheckedColor = palette.textMid)
-                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(dubbed, { dubbed = it }, colors = cbColors); Text("Dublado", color = palette.textHigh, fontSize = 12.5.sp) }
-                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(subtitled, { subtitled = it }, colors = cbColors); Text("Legendado", color = palette.textHigh, fontSize = 12.5.sp) }
-                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(newBadge, { newBadge = it }, colors = cbColors); Text("NOVO", color = palette.textHigh, fontSize = 12.5.sp) }
+                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(dubbed, { dubbed = it }, colors = cbColors); Text("Dublado", color = palette.textHigh, fontSize = 13.5.sp) }
+                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(subtitled, { subtitled = it }, colors = cbColors); Text("Legendado", color = palette.textHigh, fontSize = 13.5.sp) }
+                    Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(newBadge, { newBadge = it }, colors = cbColors); Text("NOVO", color = palette.textHigh, fontSize = 13.5.sp) }
                 }
             }
         }
@@ -1979,7 +2100,13 @@ private fun AdminMovieFormView(
                         Icon(Icons.Filled.Delete, "Remover", tint = Color(0xFFFF453A))
                     }
                 }
-                EpisodeEditor(ep) { copy ->
+                EpisodeEditor(
+                    ep = ep,
+                    onSearchTorrents = {
+                        torrentEpisodeTargetIndex = index
+                        showTorrentSearch = true
+                    },
+                ) { copy ->
                     if (index in episodes.indices) {
                         episodes = episodes.toMutableList().also { it[index] = copy }
                     }
@@ -2017,10 +2144,51 @@ private fun AdminMovieFormView(
             onDismiss = { mediaPickerTab = null },
         )
     }
+
+    if (showTrailerPicker && tid != null) {
+        TmdbTrailerPickerSheet(
+            repo = repo,
+            mediaType = if (initial.mediaType == "tv" || seasonNumbers.isNotEmpty()) "tv" else "movie",
+            tmdbId = tid,
+            title = title.ifBlank { initial.title },
+            onPickTrailer = { url -> trailerUrl = url },
+            onDismiss = { showTrailerPicker = false },
+        )
+    }
+
+    if (showTorrentSearch) {
+        val epTarget = torrentEpisodeTargetIndex?.let { idx -> episodes.getOrNull(idx) }
+        TorrentSearchSheet(
+            query = title.ifBlank { initial.title },
+            imdbId = imdbId,
+            mediaType = if (initial.mediaType == "tv" || episodes.isNotEmpty()) "tv" else "movie",
+            season = epTarget?.season,
+            episode = epTarget?.number,
+            onPickTorrent = { result ->
+                val idx = torrentEpisodeTargetIndex
+                if (idx != null && idx in episodes.indices) {
+                    val cur = episodes[idx]
+                    episodes = episodes.toMutableList().also {
+                        it[idx] = cur.copy(magnetUri = result.magnetUri, resolution = result.quality)
+                    }
+                    onNotify("Magnet preenchido no T${cur.season} E${cur.number} (${result.quality})!")
+                } else {
+                    magnet = result.magnetUri
+                    resolution = result.quality
+                    onNotify("Magnet preenchido (${result.quality})!")
+                }
+            },
+            onDismiss = { showTorrentSearch = false },
+        )
+    }
 }
 
 @Composable
-private fun EpisodeEditor(ep: Episode, onChange: (Episode) -> Unit) {
+private fun EpisodeEditor(
+    ep: Episode,
+    onSearchTorrents: () -> Unit = {},
+    onChange: (Episode) -> Unit,
+) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AdminField(ep.season.toString(), { v -> onChange(ep.copy(season = v.toIntOrNull()?.coerceAtLeast(1) ?: 1)) }, "Temp.", modifier = Modifier.weight(1f))
@@ -2030,17 +2198,341 @@ private fun EpisodeEditor(ep: Episode, onChange: (Episode) -> Unit) {
         AdminField(ep.title, { onChange(ep.copy(title = it)) }, "Título do episódio")
         AdminField(ep.description, { onChange(ep.copy(description = it)) }, "Sinopse", singleLine = false, maxLines = 3, modifier = Modifier.height(74.dp))
         AdminField(ep.coverUrl, { onChange(ep.copy(coverUrl = it)) }, "URL da capa do episódio")
-        AdminField(
-            ep.videoUrls.joinToString("\n"),
-            { onChange(ep.copy(videoUrls = it.lines().map { l -> l.trim() }.filter { l -> l.isNotBlank() })) },
-            "Link do vídeo (.mp4 / .m3u8)",
-            singleLine = false,
-            maxLines = 3,
-            modifier = Modifier.height(74.dp),
+        MultiLinkEditor(
+            title = "Links de vídeo (.mp4 / .m3u8)",
+            placeholder = "Link do vídeo",
+            links = ep.videoUrls,
+            onChange = { list -> onChange(ep.copy(videoUrls = list.filter { it.isNotBlank() })) },
+        )
+        MultiLinkEditor(
+            title = "Links de áudio (.mp3 / .m4a)",
+            placeholder = "Link do áudio",
+            links = ep.audioUrls,
+            onChange = { list -> onChange(ep.copy(audioUrls = list.filter { it.isNotBlank() })) },
+        )
+        MultiLinkEditor(
+            title = "Links de legenda (.srt / .vtt)",
+            placeholder = "Link da legenda",
+            links = ep.subtitleUrls,
+            onChange = { list -> onChange(ep.copy(subtitleUrls = list.filter { it.isNotBlank() })) },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AdminField(ep.magnetUri.orEmpty(), { onChange(ep.copy(magnetUri = it.trim().ifBlank { null })) }, "Magnet", modifier = Modifier.weight(1f))
             AdminField(ep.torrentUrl.orEmpty(), { onChange(ep.copy(torrentUrl = it.trim().ifBlank { null })) }, ".torrent", modifier = Modifier.weight(1f))
+        }
+        Button(
+            onClick = onSearchTorrents,
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFA056).copy(alpha = 0.20f)),
+            modifier = Modifier.fillMaxWidth().height(44.dp),
+        ) {
+            Icon(Icons.Filled.CloudDownload, null, tint = Color(0xFFFFA056), modifier = Modifier.size(18.dp))
+            Text("Buscar Torrents para T${ep.season} E${ep.number}", color = Color(0xFFFFA056), fontWeight = FontWeight.Bold, fontSize = 13.5.sp, modifier = Modifier.padding(start = 6.dp))
+        }
+    }
+}
+
+@Composable
+private fun LogoPositionSelector(
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    val palette = LocalBrPlayPalette.current
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(LOGO_POSITIONS, key = { it.id }) { opt ->
+            val active = selected == opt.id
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (active) palette.accent else palette.inputBg)
+                    .border(0.85.dp, if (active) palette.accent else palette.divider, CircleShape)
+                    .clickable { onSelect(opt.id) }
+                    .padding(horizontal = 15.dp, vertical = 9.dp),
+            ) {
+                Text(
+                    opt.label,
+                    color = if (active) Color.White else palette.textHigh,
+                    fontSize = 13.sp,
+                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MultiLinkEditor(
+    title: String,
+    placeholder: String,
+    links: List<String>,
+    onChange: (List<String>) -> Unit,
+) {
+    val palette = LocalBrPlayPalette.current
+    val rows = remember(links) { links }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.inputBg.copy(alpha = 0.5f))
+            .border(0.7.dp, palette.divider, RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Filled.Link, null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                Text(title, color = palette.textHigh, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+            }
+            Text(
+                "+ Adicionar link",
+                color = palette.accent,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable { onChange(rows + "") }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+        if (rows.isEmpty()) {
+            Text("Nenhum link adicionado.", color = palette.textMid, fontSize = 12.5.sp)
+        } else {
+            rows.forEachIndexed { idx, value ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    AdminField(
+                        value = value,
+                        onValueChange = { updated ->
+                            val copy = rows.toMutableList()
+                            copy[idx] = updated
+                            onChange(copy)
+                        },
+                        label = "$placeholder #${idx + 1}",
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        onClick = {
+                            val copy = rows.toMutableList()
+                            if (idx in copy.indices) copy.removeAt(idx)
+                            onChange(copy)
+                        },
+                    ) {
+                        Icon(Icons.Filled.Delete, "Remover link", tint = Color(0xFFFF453A), modifier = Modifier.size(20.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TmdbTrailerPickerSheet(
+    repo: CatalogRepository,
+    mediaType: String,
+    tmdbId: Long,
+    title: String,
+    onPickTrailer: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalBrPlayPalette.current
+    var videos by remember { mutableStateOf<List<TmdbVideoOption>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+
+    LaunchedEffect(mediaType, tmdbId) {
+        loading = true
+        videos = repo.fetchTmdbTrailers(mediaType, tmdbId)
+        loading = false
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.surface,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                "Trailers · $title",
+                color = palette.textHigh,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "Português (PT-BR) aparece primeiro, seguido por Inglês",
+                color = palette.textMid,
+                fontSize = 13.sp,
+            )
+            if (loading) {
+                Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = palette.accent)
+                }
+            } else if (videos.isEmpty()) {
+                Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                    Text("Nenhum trailer do YouTube encontrado no TMDB.", color = palette.textMid, fontSize = 14.sp)
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().height(340.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(videos, key = { it.key }) { v ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(palette.card)
+                                .border(0.8.dp, palette.divider, RoundedCornerShape(14.dp))
+                                .clickable {
+                                    onPickTrailer(v.youtubeUrl)
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(RedNetflix.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Filled.Videocam, null, tint = RedNetflix, modifier = Modifier.size(20.dp))
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(v.name, color = palette.textHigh, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${Tmdb.languageLabel(v.lang)} • ${v.type}${if (v.official) " • Oficial" else ""}",
+                                    color = if (v.lang == "pt") Color(0xFF30D158) else palette.textMid,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (v.lang == "pt") FontWeight.Bold else FontWeight.Medium,
+                                )
+                            }
+                            Icon(Icons.Filled.ChevronRight, null, tint = palette.textLow)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TorrentSearchSheet(
+    query: String,
+    imdbId: String,
+    mediaType: String,
+    season: Int?,
+    episode: Int?,
+    onPickTorrent: (TorrentResult) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalBrPlayPalette.current
+    var searchTerm by remember(query) { mutableStateOf(query) }
+    var results by remember { mutableStateOf<List<TorrentResult>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+
+    suspend fun runSearch() {
+        loading = true
+        results = TorrentSearch.search(
+            query = searchTerm.trim(),
+            imdbId = imdbId.trim(),
+            mediaType = mediaType,
+            season = season,
+            episode = episode,
+        )
+        loading = false
+    }
+
+    LaunchedEffect(Unit) { runSearch() }
+
+    val scope = rememberCoroutineScope()
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.surface,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                if (season != null && episode != null) "Buscar Torrents · T$season E$episode" else "Buscar Torrents",
+                color = palette.textHigh,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                AdminField(searchTerm, { searchTerm = it }, "Título ou IMDb ID", modifier = Modifier.weight(1f))
+                Button(
+                    onClick = { scope.launch { runSearch() } },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                    modifier = Modifier.height(54.dp),
+                ) {
+                    Icon(Icons.Filled.Search, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+            }
+            if (loading) {
+                Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = palette.accent)
+                }
+            } else if (results.isEmpty()) {
+                Box(Modifier.fillMaxWidth().height(140.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        "Nenhum torrent público encontrado. Para séries, confirme se o IMDb ID está preenchido.",
+                        color = palette.textMid,
+                        fontSize = 14.sp,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().height(340.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(results, key = { it.infoHash.ifBlank { it.magnetUri } }) { r ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(palette.card)
+                                .border(0.8.dp, palette.divider, RoundedCornerShape(14.dp))
+                                .clickable {
+                                    onPickTorrent(r)
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(r.title, color = palette.textHigh, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(r.quality, color = Color(0xFFFFA056), fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold)
+                                if (r.size.isNotBlank()) Text(r.size, color = palette.textMid, fontSize = 12.5.sp)
+                                Text("Seeds: ${r.seeders}", color = Color(0xFF30D158), fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                Text(r.source, color = palette.accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

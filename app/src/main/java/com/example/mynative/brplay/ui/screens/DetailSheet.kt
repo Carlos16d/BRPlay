@@ -1,6 +1,10 @@
 package com.example.mynative.brplay.ui.screens
 
+import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -9,6 +13,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,11 +46,14 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,9 +63,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,7 +83,11 @@ import com.example.mynative.brplay.data.firstPlayableUrl
 import com.example.mynative.brplay.ui.components.FrostedBackdropVeil
 import com.example.mynative.brplay.ui.components.LiquidBackdropSlice
 import com.example.mynative.brplay.ui.components.LiquidBackdropState
+import com.example.mynative.brplay.ui.components.logoPositionAlignment
 import com.example.mynative.brplay.ui.theme.LocalBrPlayPalette
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 private enum class GlassModalTab(val label: String) {
     Episodes("Episódios"),
@@ -262,22 +279,22 @@ fun DetailSheet(
                                     contentDescription = currentMovie.title,
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier
-                                        .align(Alignment.BottomStart)
+                                        .align(logoPositionAlignment(currentMovie.logoPosition))
                                         .padding(12.dp)
-                                        .height(42.dp)
+                                        .height(44.dp)
                                         .fillMaxWidth(0.58f),
                                 )
                             }
                             Box(
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(52.dp)
                                     .align(Alignment.Center)
                                     .clip(CircleShape)
-                                    .background(Color.Black.copy(alpha = 0.50f))
-                                    .border(1.4.dp, Color.White.copy(alpha = 0.85f), CircleShape),
+                                    .background(Color.Black.copy(alpha = 0.54f))
+                                    .border(1.5.dp, Color.White.copy(alpha = 0.90f), CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.Filled.PlayArrow, "Assistir", tint = Color.White, modifier = Modifier.size(28.dp))
+                                Icon(Icons.Filled.PlayArrow, "Assistir", tint = Color.White, modifier = Modifier.size(30.dp))
                             }
                         }
 
@@ -285,7 +302,7 @@ fun DetailSheet(
                         Text(
                             text = currentMovie.title.uppercase(),
                             color = fgHigh,
-                            fontSize = 20.sp,
+                            fontSize = 22.sp,
                             fontWeight = FontWeight.ExtraBold,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
@@ -314,7 +331,8 @@ fun DetailSheet(
                             Text(meta, color = fgMid, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
 
-                        // Centered wrapping pill action row (beta0 exact style)
+                        val context = LocalContext.current
+                        // Centered wrapping pill action row (beta0 style + Trailer, Share & animated Like/Dislike burst)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -323,43 +341,61 @@ fun DetailSheet(
                             // Assistir
                             Row(
                                 modifier = Modifier
-                                    .height(38.dp)
+                                    .height(42.dp)
                                     .clip(CircleShape)
                                     .background(if (palette.isLight) Color(0xFF111114) else Color.White)
                                     .clickable(enabled = mainPlayUrl != null) {
                                         mainPlayUrl?.let { onPlay(it, currentMovie.title) }
                                     }
-                                    .padding(horizontal = 16.dp),
+                                    .padding(horizontal = 18.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 val playFg = if (palette.isLight) Color.White else Color.Black
-                                Icon(Icons.Filled.PlayArrow, null, tint = playFg, modifier = Modifier.size(18.dp))
-                                Text("Assistir", color = playFg, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Filled.PlayArrow, null, tint = playFg, modifier = Modifier.size(20.dp))
+                                Text("Assistir", color = playFg, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+
+                            // Trailer (YouTube embed)
+                            if (currentMovie.trailerUrl.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier
+                                        .height(42.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFE50914).copy(alpha = 0.24f))
+                                        .border(1.dp, Color(0xFFE50914).copy(alpha = 0.72f), CircleShape)
+                                        .clickable { onPlay(currentMovie.trailerUrl, "${currentMovie.title} — Trailer") }
+                                        .padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(Icons.Filled.Videocam, null, tint = fgHigh, modifier = Modifier.size(18.dp))
+                                    Text("Trailer", color = fgHigh, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
 
                             // + Minha Lista
                             Row(
                                 modifier = Modifier
-                                    .height(38.dp)
+                                    .height(42.dp)
                                     .clip(CircleShape)
                                     .background(chipBg)
                                     .border(1.dp, chipBorder, CircleShape)
                                     .clickable { inMyList = !inMyList }
-                                    .padding(horizontal = 14.dp),
+                                    .padding(horizontal = 15.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
                                 Icon(
                                     if (inMyList) Icons.Filled.Check else Icons.Filled.Add,
                                     null,
                                     tint = fgHigh,
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(18.dp),
                                 )
                                 Text(
                                     if (inMyList) "Na Lista" else "Minha Lista",
                                     color = fgHigh,
-                                    fontSize = 12.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
@@ -367,51 +403,76 @@ fun DetailSheet(
                             // Baixar
                             Row(
                                 modifier = Modifier
-                                    .height(38.dp)
+                                    .height(42.dp)
                                     .clip(CircleShape)
                                     .background(if (palette.isLight) Color.Black.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.08f))
                                     .border(1.dp, if (palette.isLight) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.22f), CircleShape)
                                     .clickable { downloadedHint = !downloadedHint }
-                                    .padding(horizontal = 13.dp),
+                                    .padding(horizontal = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                Icon(Icons.Filled.Download, null, tint = fgHigh, modifier = Modifier.size(15.dp))
+                                Icon(Icons.Filled.Download, null, tint = fgHigh, modifier = Modifier.size(17.dp))
                                 Text(
-                                    if (downloadedHint) "Indisponível" else "Baixar",
+                                    if (downloadedHint) "Em breve" else "Baixar",
                                     color = fgHigh,
-                                    fontSize = 12.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
                                 )
                             }
 
-                            // Like circle
-                            val liked = reaction == "like"
+                            // Share circle
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(42.dp)
                                     .clip(CircleShape)
-                                    .background(if (liked) Color(0xFF4CAF50).copy(alpha = 0.45f) else chipBg)
-                                    .border(1.dp, if (liked) Color(0xFF4CAF50) else chipBorder, CircleShape)
-                                    .clickable { reaction = if (liked) null else "like" },
+                                    .background(chipBg)
+                                    .border(1.dp, chipBorder, CircleShape)
+                                    .clickable {
+                                        val shareText = buildString {
+                                            append("Assistindo no BRPlay: ${currentMovie.title}")
+                                            if (currentMovie.year.isNotBlank()) append(" (${currentMovie.year})")
+                                            if (currentMovie.description.isNotBlank()) {
+                                                append("\n\n")
+                                                append(currentMovie.description.take(180))
+                                            }
+                                        }
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, shareText)
+                                        }
+                                        runCatching { context.startActivity(Intent.createChooser(intent, "Compartilhar")) }
+                                    },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.Filled.ThumbUp, "Curtir", tint = fgHigh, modifier = Modifier.size(17.dp))
+                                Icon(Icons.Filled.Share, "Compartilhar", tint = fgHigh, modifier = Modifier.size(19.dp))
                             }
 
-                            // Dislike circle
-                            val disliked = reaction == "dislike"
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(CircleShape)
-                                    .background(if (disliked) Color(0xFFF44336).copy(alpha = 0.45f) else chipBg)
-                                    .border(1.dp, if (disliked) Color(0xFFF44336) else chipBorder, CircleShape)
-                                    .clickable { reaction = if (disliked) null else "dislike" },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(Icons.Filled.ThumbDown, "Não curtir", tint = fgHigh, modifier = Modifier.size(17.dp))
-                            }
+                            // Animated Like circle with spring bounce, tilt, glow pulse & particle burst
+                            AnimatedReactionButton(
+                                icon = Icons.Filled.ThumbUp,
+                                contentDescription = "Curtir",
+                                active = reaction == "like",
+                                activeColor = Color(0xFF34C759),
+                                tiltDeg = -18f,
+                                fgHigh = fgHigh,
+                                chipBg = chipBg,
+                                chipBorder = chipBorder,
+                                onClick = { reaction = if (reaction == "like") null else "like" },
+                            )
+
+                            // Animated Dislike circle with spring bounce, tilt, glow pulse & particle burst
+                            AnimatedReactionButton(
+                                icon = Icons.Filled.ThumbDown,
+                                contentDescription = "Não curtir",
+                                active = reaction == "dislike",
+                                activeColor = Color(0xFFFF3B30),
+                                tiltDeg = 18f,
+                                fgHigh = fgHigh,
+                                chipBg = chipBg,
+                                chipBorder = chipBorder,
+                                onClick = { reaction = if (reaction == "dislike") null else "dislike" },
+                            )
                         }
 
                         // Underlined 3-tab selector (beta0 exact style)
@@ -709,7 +770,7 @@ private fun GlassEpisodeCard(
         Text(
             text = ep.title.ifBlank { "Ep ${ep.number}" },
             color = Color.White,
-            fontSize = 9.5.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -717,5 +778,102 @@ private fun GlassEpisodeCard(
                 .align(Alignment.BottomStart)
                 .padding(horizontal = 5.dp, vertical = 4.dp),
         )
+    }
+}
+
+@Composable
+private fun AnimatedReactionButton(
+    icon: ImageVector,
+    contentDescription: String,
+    active: Boolean,
+    activeColor: Color,
+    tiltDeg: Float,
+    fgHigh: Color,
+    chipBg: Color,
+    chipBorder: Color,
+    onClick: () -> Unit,
+) {
+    val burstProgress = remember { Animatable(1f) }
+    val scale = remember { Animatable(1f) }
+    val rotation by animateFloatAsState(
+        targetValue = if (active) tiltDeg else 0f,
+        animationSpec = spring(dampingRatio = 0.36f, stiffness = 420f),
+        label = "reactionTilt",
+    )
+
+    LaunchedEffect(active) {
+        if (active) {
+            burstProgress.snapTo(0f)
+            scale.snapTo(0.76f)
+            scale.animateTo(1.26f, spring(dampingRatio = 0.38f, stiffness = 560f))
+            scale.animateTo(1f, spring(dampingRatio = 0.56f, stiffness = 420f))
+        } else {
+            scale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 460f))
+        }
+    }
+
+    LaunchedEffect(active) {
+        if (active) {
+            burstProgress.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+        }
+    }
+
+    Box(
+        modifier = Modifier.size(42.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Expanding glow pulse ring + 8 radial particles when activated
+        if (burstProgress.value < 0.99f && active) {
+            Canvas(modifier = Modifier.size(72.dp)) {
+                val p = burstProgress.value
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val maxR = size.minDimension * 0.48f
+                val ringAlpha = (1f - p).coerceIn(0f, 1f)
+
+                drawCircle(
+                    color = activeColor.copy(alpha = ringAlpha * 0.55f),
+                    radius = maxR * (0.45f + p * 0.55f),
+                    center = Offset(cx, cy),
+                    style = Stroke(width = (3.5f * (1f - p)).coerceAtLeast(0.5f)),
+                )
+
+                val particleCount = 8
+                for (i in 0 until particleCount) {
+                    val angle = (i * (360f / particleCount)) * (PI / 180.0)
+                    val dist = maxR * (0.42f + p * 0.58f)
+                    val px = cx + (cos(angle) * dist).toFloat()
+                    val py = cy + (sin(angle) * dist).toFloat()
+                    drawCircle(
+                        color = activeColor.copy(alpha = ringAlpha),
+                        radius = (4.5f * (1f - p * 0.65f)).coerceAtLeast(1.2f),
+                        center = Offset(px, py),
+                    )
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .graphicsLayer {
+                    scaleX = scale.value
+                    scaleY = scale.value
+                }
+                .clip(CircleShape)
+                .background(if (active) activeColor.copy(alpha = 0.42f) else chipBg)
+                .border(1.2.dp, if (active) activeColor else chipBorder, CircleShape)
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (active) Color.White else fgHigh,
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer { rotationZ = rotation },
+            )
+        }
     }
 }

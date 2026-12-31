@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.example.mynative.brplay.ui.screens
 
@@ -15,6 +15,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -98,6 +100,7 @@ fun AvatarTile(
     name: String,
     size: Int = 96,
     borderWhite: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val palette = LocalBrPlayPalette.current
@@ -106,7 +109,7 @@ fun AvatarTile(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && onClick != null) 0.92f else 1f,
+        targetValue = if (pressed && (onClick != null || onLongClick != null)) 0.92f else 1f,
         animationSpec = spring(dampingRatio = 0.58f, stiffness = 460f),
         label = "avatarScale",
     )
@@ -137,11 +140,12 @@ fun AvatarTile(
                     Modifier.border(0.9.dp, palette.divider, shape)
                 }
             )
-            .clickable(
-                enabled = onClick != null,
+            .combinedClickable(
+                enabled = onClick != null || onLongClick != null,
                 interactionSource = interaction,
                 indication = null,
                 onClick = { onClick?.invoke() },
+                onLongClick = onLongClick,
             ),
         contentAlignment = Alignment.Center,
     ) {
@@ -401,19 +405,127 @@ fun ProfileEditorSheet(
 }
 
 /**
+ * Animated Liquid Glass context menu opened on LONG-PRESS (hold) of any profile tile.
+ */
+@Composable
+fun ProfileContextMenuSheet(
+    profile: Profile,
+    canDelete: Boolean,
+    onEdit: () -> Unit,
+    onChangeAvatar: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalBrPlayPalette.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = if (palette.isLight) Color(0xF5FFFFFF) else Color(0xEE18181D),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp)
+                .padding(bottom = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AvatarTile(
+                avatar = profile.avatar,
+                colorIndex = profile.colorIndex,
+                name = profile.name,
+                size = 84,
+                borderWhite = true,
+            )
+            Text(
+                profile.name,
+                color = palette.textHigh,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Spacer(Modifier.height(4.dp))
+
+            ProfileMenuActionRow(
+                icon = Icons.Filled.Edit,
+                label = "Editar perfil",
+                tint = palette.accent,
+                onClick = {
+                    onDismiss()
+                    onEdit()
+                },
+            )
+            ProfileMenuActionRow(
+                icon = Icons.Filled.Face,
+                label = "Trocar avatar",
+                tint = Color(0xFFFFA056),
+                onClick = {
+                    onDismiss()
+                    onChangeAvatar()
+                },
+            )
+            if (canDelete) {
+                ProfileMenuActionRow(
+                    icon = Icons.Filled.Delete,
+                    label = "Excluir perfil",
+                    tint = Color(0xFFFF453A),
+                    danger = true,
+                    onClick = {
+                        onDismiss()
+                        onDelete()
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileMenuActionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val palette = LocalBrPlayPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(58.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (danger) Color(0xFFFF453A).copy(alpha = 0.14f) else palette.card)
+            .border(
+                width = 0.9.dp,
+                color = if (danger) Color(0xFFFF453A).copy(alpha = 0.42f) else palette.divider,
+                shape = RoundedCornerShape(16.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(23.dp))
+        Text(
+            label,
+            color = if (danger) Color(0xFFFF453A) else palette.textHigh,
+            fontSize = 16.5.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+/**
  * Clean authentic Netflix profile selector:
- * - Top bar with BRPlay centered + "Editar" / "Concluir" right button
- * - In Edit Mode, every avatar shows a pencil overlay; tapping opens ProfileEditorSheet
- *   to rename, choose any avatar face, or delete the profile
- * - Iconic smooth Netflix launch animation:
- *   other profiles fade away -> tapped avatar glides smoothly to dead center & expands ->
- *   minimalist spinner appears underneath -> clean zoom-fade into Home
+ * - Tap a profile -> seamless shared-element flight straight into the bottom dock Perfil avatar
+ * - Long-press (hold) a profile -> animated liquid-glass menu (Editar / Trocar avatar / Excluir)
+ * - Top bar "Editar" toggles inline edit mode
  */
 @Composable
 fun ProfilesScreen(
     profiles: List<Profile>,
     glassOpacity: Int = 26,
     onPick: (Profile) -> Unit,
+    onPickWithOrigin: ((Profile, Offset, Float) -> Unit)? = null,
     onNewProfile: (String, String) -> Unit,
     onUpdateProfile: (Profile) -> Unit,
     onDeleteProfile: (Long) -> Unit,
@@ -424,6 +536,7 @@ fun ProfilesScreen(
 
     var editMode by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<Profile?>(null) }
+    var contextMenuProfile by remember { mutableStateOf<Profile?>(null) }
     var creatingNew by remember { mutableStateOf(false) }
     var visible by remember { mutableStateOf(false) }
 
@@ -463,6 +576,11 @@ fun ProfilesScreen(
         fun triggerNetflixLaunch(profile: Profile) {
             if (launchingProfile != null) return
             val origin = tileCenters[profile.id] ?: Offset(rootWidthPx / 2f, rootHeightPx / 2f)
+            if (onPickWithOrigin != null) {
+                // Delegate directly to root-level shared overlay so the avatar NEVER disappears & pops up anew!
+                onPickWithOrigin(profile, origin, baseSizePx)
+                return
+            }
             launchingProfile = profile
             launchPhase = 1
             scope.launch {
@@ -557,14 +675,13 @@ fun ProfilesScreen(
                 fontSize = 26.sp,
                 fontWeight = FontWeight.ExtraBold,
             )
-            if (editMode) {
-                Text(
-                    "Toque em um perfil para editar nome, avatar ou excluir",
-                    color = palette.textMid,
-                    fontSize = 13.5.sp,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-            }
+            Text(
+                if (editMode) "Toque em um perfil para editar nome, avatar ou excluir"
+                else "Segure um perfil para editar, trocar avatar ou excluir",
+                color = palette.textMid,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(top = 8.dp),
+            )
             Spacer(Modifier.height(34.dp))
 
             val chunks = profiles.chunked(2)
@@ -603,6 +720,7 @@ fun ProfilesScreen(
                                             colorIndex = p.colorIndex,
                                             name = p.name,
                                             size = baseSizeDp,
+                                            onLongClick = { contextMenuProfile = p },
                                             onClick = {
                                                 if (editMode) editingProfile = p
                                                 else triggerNetflixLaunch(p)
@@ -724,6 +842,17 @@ fun ProfilesScreen(
                 }
             }
         }
+    }
+
+    contextMenuProfile?.let { target ->
+        ProfileContextMenuSheet(
+            profile = target,
+            canDelete = profiles.size > 1,
+            onEdit = { editingProfile = target },
+            onChangeAvatar = { editingProfile = target },
+            onDelete = { onDeleteProfile(target.id) },
+            onDismiss = { contextMenuProfile = null },
+        )
     }
 
     editingProfile?.let { target ->

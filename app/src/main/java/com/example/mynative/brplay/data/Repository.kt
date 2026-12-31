@@ -151,10 +151,12 @@ class CatalogRepository(context: Context) {
             val date = d.release_date ?: d.first_air_date ?: ""
             val title = (d.title ?: d.name ?: "Sem título").trim()
             val orig = (d.original_title ?: d.original_name)?.trim().orEmpty()
-            val trailer = d.videos?.results
-                ?.firstOrNull { it.site.equals("YouTube", true) && it.type.equals("Trailer", true) }
-                ?.let { "https://www.youtube.com/watch?v=${it.key}" }
-                ?: ""
+            val trailers = runCatching { fetchTmdbTrailers(safeType, tmdbId) }.getOrDefault(emptyList())
+            val trailer = trailers.firstOrNull()?.youtubeUrl
+                ?: d.videos?.results
+                    ?.firstOrNull { it.site.equals("YouTube", true) && it.type.equals("Trailer", true) }
+                    ?.let { "https://www.youtube.com/watch?v=${it.key}" }
+                    ?: ""
             val country = d.production_countries.firstOrNull()?.name
                 ?: d.origin_country.firstOrNull().orEmpty()
             val seasonNums = d.seasons
@@ -164,6 +166,7 @@ class CatalogRepository(context: Context) {
             val movie = Movie(
                 id = "tmdb-$safeType-${d.id}",
                 tmdbId = d.id,
+                imdbId = d.external_ids?.imdb_id.orEmpty(),
                 mediaType = safeType,
                 title = title,
                 alternativeNames = if (orig.isNotBlank() && orig != title) listOf(orig) else emptyList(),
@@ -188,6 +191,53 @@ class CatalogRepository(context: Context) {
                 seasonNumbers = seasonNums,
             )
         }.getOrNull()
+    }
+
+    suspend fun fetchTmdbTrailers(mediaType: String, tmdbId: Long): List<TmdbVideoOption> {
+        if (BuildConfig.TMDB_API_KEY.isBlank() || tmdbId <= 0L) return emptyList()
+        val safeType = if (mediaType == "tv") "tv" else "movie"
+        val collected = mutableListOf<TmdbVideo>()
+        runCatching {
+            val ptBody = api.videos(safeType, tmdbId, BuildConfig.TMDB_API_KEY, "pt-BR")
+            collected += json.decodeFromString(TmdbVideos.serializer(), ptBody.string()).results
+        }
+        runCatching {
+            val enBody = api.videos(safeType, tmdbId, BuildConfig.TMDB_API_KEY, "en-US")
+            collected += json.decodeFromString(TmdbVideos.serializer(), enBody.string()).results
+        }
+        runCatching {
+            val allBody = api.videos(safeType, tmdbId, BuildConfig.TMDB_API_KEY, null)
+            collected += json.decodeFromString(TmdbVideos.serializer(), allBody.string()).results
+        }
+        return collected
+            .filter { it.key.isNotBlank() && it.site.equals("YouTube", ignoreCase = true) }
+            .distinctBy { it.key }
+            .sortedWith(
+                compareByDescending<TmdbVideo> {
+                    when (it.iso_639_1?.lowercase()) {
+                        "pt" -> 3
+                        "en" -> 2
+                        else -> 1
+                    }
+                }.thenByDescending {
+                    when (it.type.lowercase()) {
+                        "trailer" -> 3
+                        "teaser" -> 2
+                        else -> 1
+                    }
+                }.thenByDescending { if (it.official) 1 else 0 }
+            )
+            .take(24)
+            .map { v ->
+                TmdbVideoOption(
+                    key = v.key,
+                    name = v.name.ifBlank { "${v.type} (${v.iso_639_1?.uppercase() ?: "?"})" },
+                    site = v.site,
+                    type = v.type,
+                    lang = v.iso_639_1?.lowercase() ?: "none",
+                    official = v.official,
+                )
+            }
     }
 
     suspend fun fetchTmdbSeasonEpisodes(tmdbId: Long, seasonNumber: Int): List<Episode> {

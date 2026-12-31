@@ -78,6 +78,7 @@ import com.example.mynative.brplay.data.isVisibleOnPage
 import com.example.mynative.brplay.ui.components.Badge
 import com.example.mynative.brplay.ui.components.MovieCard
 import com.example.mynative.brplay.ui.components.SectionHeader
+import com.example.mynative.brplay.ui.components.logoPositionAlignment
 import com.example.mynative.brplay.ui.theme.LocalBrPlayPalette
 import com.example.mynative.brplay.ui.theme.RedNetflix
 
@@ -194,7 +195,7 @@ fun HomeScreen(
         ) {
             // Space cleanly BELOW the themed BRPlay + Séries / Filmes / Categorias top bar!
             item {
-                Box(Modifier.fillMaxWidth().statusBarsPadding().height(98.dp))
+                Box(Modifier.fillMaxWidth().statusBarsPadding().height(110.dp))
             }
 
             // Framed Netflix-style Hero Banner Card sitting right below the filter pills
@@ -203,11 +204,17 @@ fun HomeScreen(
                 if (showCustomBanner || feature != null) {
                     val savedKey = feature?.id ?: feature?.title ?: data.banner.title
                     val inList = savedKey.isNotBlank() && myListIds.contains(savedKey)
+                    val resolvedLogoPos = if (showCustomBanner && data.banner.logoUrl.isNotBlank()) {
+                        data.banner.logoPosition
+                    } else {
+                        feature?.logoPosition ?: data.banner.logoPosition
+                    }
                     FeaturedBannerCard(
                         bannerImage = if (showCustomBanner) data.banner.imageUrl.ifBlank { feature?.backdropUrl?.ifBlank { feature.imageUrl }.orEmpty() }
                         else feature?.backdropUrl?.ifBlank { feature.imageUrl }.orEmpty(),
                         posterFallback = feature?.imageUrl.orEmpty(),
                         logoUrl = if (showCustomBanner) data.banner.logoUrl.ifBlank { feature?.logoUrl.orEmpty() } else feature?.logoUrl.orEmpty(),
+                        logoPosition = resolvedLogoPos,
                         title = if (showCustomBanner) data.banner.title.ifBlank { feature?.title.orEmpty() } else feature?.title.orEmpty(),
                         subtitle = if (showCustomBanner) data.banner.subtitle.ifBlank { feature?.genre.orEmpty() } else feature?.genre.orEmpty(),
                         feature = feature,
@@ -300,7 +307,7 @@ fun HomeScreen(
                 Text(
                     "BRPlay",
                     color = RedNetflix,
-                    fontSize = 26.sp,
+                    fontSize = 29.sp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = (-0.8).sp,
                     modifier = Modifier.clickable {
@@ -308,7 +315,7 @@ fun HomeScreen(
                         activeCategory = ""
                     },
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
 
                 // Exact index_app_79cb709b.html sliding Séries / Filmes / Categorias choreography
                 val isSeries = activeFilter == "series"
@@ -613,7 +620,7 @@ private fun HomePill(
 
     Box(
         modifier = Modifier
-            .height(34.dp)
+            .height(38.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -621,17 +628,17 @@ private fun HomePill(
             .clip(CircleShape)
             .background(bg)
             .border(
-                width = 0.8.dp,
+                width = 0.85.dp,
                 color = if (active) palette.textHigh else palette.divider,
                 shape = CircleShape,
             )
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 15.dp),
+            .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(label, color = fg, fontSize = 13.5.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold, maxLines = 1)
-            if (showChevron) Icon(Icons.Filled.KeyboardArrowDown, null, tint = fg, modifier = Modifier.size(16.dp))
+            Text(label, color = fg, fontSize = 14.5.sp, fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Bold, maxLines = 1)
+            if (showChevron) Icon(Icons.Filled.KeyboardArrowDown, null, tint = fg, modifier = Modifier.size(18.dp))
         }
     }
 }
@@ -646,6 +653,7 @@ private fun FeaturedBannerCard(
     bannerImage: String,
     posterFallback: String,
     logoUrl: String,
+    logoPosition: String = "bottom_center",
     title: String,
     subtitle: String,
     feature: Movie?,
@@ -657,6 +665,7 @@ private fun FeaturedBannerCard(
 ) {
     val palette = LocalBrPlayPalette.current
     val resolvedImg = bannerImage.ifBlank { posterFallback }
+    val logoIsTopOrCenter = logoPosition in listOf("top_left", "top_center", "center")
 
     Box(
         modifier = modifier
@@ -686,36 +695,54 @@ private fun FeaturedBannerCard(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.45f to Color.Black.copy(alpha = 0.14f),
-                        0.72f to Color.Black.copy(alpha = 0.68f),
-                        1.0f to Color.Black.copy(alpha = 0.92f),
+                        0.0f to if (logoPosition.startsWith("top")) Color.Black.copy(alpha = 0.52f) else Color.Transparent,
+                        0.38f to Color.Black.copy(alpha = 0.14f),
+                        0.68f to Color.Black.copy(alpha = 0.68f),
+                        1.0f to Color.Black.copy(alpha = 0.94f),
                     )
                 )
         )
+
+        // When logo is positioned at top/center, place it independently inside the banner frame
+        if (logoUrl.isNotBlank() && logoIsTopOrCenter) {
+            AsyncImage(
+                model = logoUrl,
+                contentDescription = title,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .align(logoPositionAlignment(logoPosition))
+                    .padding(horizontal = 20.dp, vertical = if (logoPosition == "center") 0.dp else 22.dp)
+                    .height(68.dp)
+                    .fillMaxWidth(if (logoPosition.endsWith("left")) 0.56f else 0.72f),
+            )
+        }
+
+        val bottomAlign = if (logoPosition == "bottom_left") Alignment.Start else Alignment.CenterHorizontally
 
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .padding(horizontal = 18.dp, vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = bottomAlign,
+            verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            if (logoUrl.isNotBlank()) {
+            if (logoUrl.isNotBlank() && !logoIsTopOrCenter) {
                 AsyncImage(
                     model = logoUrl,
                     contentDescription = title,
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier.height(66.dp).fillMaxWidth(0.76f),
+                    modifier = Modifier
+                        .height(70.dp)
+                        .fillMaxWidth(if (logoPosition == "bottom_left") 0.64f else 0.78f),
                 )
-            } else {
+            } else if (logoUrl.isBlank()) {
                 Text(
                     title.ifBlank { "Em destaque" },
                     color = Color.White,
-                    fontSize = 30.sp,
+                    fontSize = 32.sp,
                     fontWeight = FontWeight.Black,
-                    textAlign = TextAlign.Center,
+                    textAlign = if (logoPosition == "bottom_left") TextAlign.Start else TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -724,10 +751,10 @@ private fun FeaturedBannerCard(
             if (subtitle.isNotBlank()) {
                 Text(
                     subtitle,
-                    color = Color.White.copy(alpha = 0.86f),
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
+                    color = Color.White.copy(alpha = 0.90f),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = if (logoPosition == "bottom_left") TextAlign.Start else TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -748,22 +775,22 @@ private fun FeaturedBannerCard(
             ) {
                 Button(
                     onClick = onPlay,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White),
-                    modifier = Modifier.weight(1f).height(44.dp),
+                    modifier = Modifier.weight(1f).height(48.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp),
                 ) {
-                    Icon(Icons.Filled.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(21.dp))
-                    Text("Assistir", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, modifier = Modifier.padding(start = 4.dp))
+                    Icon(Icons.Filled.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(24.dp))
+                    Text("Assistir", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 15.5.sp, modifier = Modifier.padding(start = 4.dp))
                 }
 
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White.copy(alpha = 0.22f))
-                        .border(0.7.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.24f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(12.dp))
                         .clickable(onClick = onToggleList),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -772,27 +799,27 @@ private fun FeaturedBannerCard(
                             if (inMyList) Icons.Filled.Check else Icons.Filled.Add,
                             null,
                             tint = Color.White,
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(21.dp),
                         )
                         Text(
                             if (inMyList) "Na lista" else "Minha lista",
                             color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp,
                         )
                     }
                 }
 
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color.White.copy(alpha = 0.18f))
-                        .border(0.7.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.20f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
                         .clickable(onClick = onOpen),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Filled.Info, "Detalhes", tint = Color.White, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Filled.Info, "Detalhes", tint = Color.White, modifier = Modifier.size(23.dp))
                 }
             }
         }

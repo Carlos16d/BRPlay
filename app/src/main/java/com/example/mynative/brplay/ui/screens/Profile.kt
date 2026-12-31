@@ -80,6 +80,7 @@ fun ProfileScreen(
     val palette = LocalBrPlayPalette.current
     var settingsOpen by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<Profile?>(null) }
+    var contextMenuProfile by remember { mutableStateOf<Profile?>(null) }
     var creatingNew by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -193,6 +194,7 @@ fun ProfileScreen(
                                 name = p.name,
                                 size = 62,
                                 borderWhite = isCurrent,
+                                onLongClick = { contextMenuProfile = p },
                                 onClick = {
                                     if (isCurrent) editingProfile = p else onSelectProfile(p)
                                 },
@@ -312,6 +314,17 @@ fun ProfileScreen(
                 )
             }
         }
+    }
+
+    contextMenuProfile?.let { target ->
+        ProfileContextMenuSheet(
+            profile = target,
+            canDelete = profiles.size > 1,
+            onEdit = { editingProfile = target },
+            onChangeAvatar = { editingProfile = target },
+            onDelete = { onDeleteProfile(target.id) },
+            onDismiss = { contextMenuProfile = null },
+        )
     }
 
     editingProfile?.let { target ->

@@ -1,5 +1,6 @@
 package com.example.mynative.brplay.ui.screens
 
+import android.content.Intent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -65,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +97,7 @@ fun NewsScreen(
     onCompactChange: (Boolean) -> Unit = {},
 ) {
     val palette = LocalBrPlayPalette.current
+    val context = LocalContext.current
     var activeFilter by remember { mutableStateOf(NEWS_FILTERS.first()) }
     val reminders = remember { mutableStateListOf<String>() }
     val listState = rememberLazyListState()
@@ -239,32 +243,32 @@ fun NewsScreen(
                             }
 
                             Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(movie.title, color = palette.textHigh, fontSize = 23.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(movie.title, color = palette.textHigh, fontSize = 24.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 if (movie.description.isNotBlank()) {
-                                    Text(movie.description, color = palette.textMid, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                    Text(movie.description, color = palette.textMid, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                                 }
                                 Spacer(Modifier.height(4.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Button(
                                         onClick = { onPlay(movie) },
                                         shape = CircleShape,
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = if (palette.isLight) palette.textHigh else Color.White,
                                         ),
-                                        modifier = Modifier.height(44.dp),
+                                        modifier = Modifier.height(46.dp),
                                     ) {
                                         val fg = if (palette.isLight) Color.White else Color.Black
-                                        Icon(Icons.Filled.PlayArrow, null, tint = fg, modifier = Modifier.size(19.dp))
-                                        Text("Assistir", color = fg, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
+                                        Icon(Icons.Filled.PlayArrow, null, tint = fg, modifier = Modifier.size(21.dp))
+                                        Text("Assistir", color = fg, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, modifier = Modifier.padding(start = 4.dp))
                                     }
                                     GlassSurface(
                                         modifier = Modifier
-                                            .height(44.dp)
+                                            .height(46.dp)
                                             .clickable {
                                                 if (saved) reminders.remove(movie.title) else reminders.add(movie.title)
                                             },
                                         shape = CircleShape,
-                                        cornerRadius = 22.dp,
+                                        cornerRadius = 23.dp,
                                         glassOpacity = if (saved) 68 else glassOpacity,
                                         backdrop = null,
                                     ) {
@@ -277,15 +281,34 @@ fun NewsScreen(
                                                 if (saved) Icons.Filled.Check else Icons.Filled.Notifications,
                                                 null,
                                                 tint = if (saved) Color(0xFF30D158) else palette.textHigh,
-                                                modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = bellRotation },
+                                                modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = bellRotation },
                                             )
                                             Text(
                                                 if (saved) "Salvo" else "Avisar-me",
                                                 color = palette.textHigh,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 14.5.sp,
                                             )
                                         }
+                                    }
+                                    GlassSurface(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clickable {
+                                                val shareText = "Confira no BRPlay: ${movie.title}" +
+                                                    if (movie.description.isNotBlank()) "\n\n${movie.description.take(180)}" else ""
+                                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "text/plain"
+                                                    putExtra(Intent.EXTRA_TEXT, shareText)
+                                                }
+                                                runCatching { context.startActivity(Intent.createChooser(intent, "Compartilhar")) }
+                                            },
+                                        shape = CircleShape,
+                                        cornerRadius = 23.dp,
+                                        glassOpacity = glassOpacity,
+                                        backdrop = null,
+                                    ) {
+                                        Icon(Icons.Filled.Share, "Compartilhar", tint = palette.textHigh, modifier = Modifier.size(20.dp))
                                     }
                                 }
                             }
@@ -322,7 +345,7 @@ fun NewsScreen(
                 Text(
                     "Novidades",
                     color = palette.textHigh,
-                    fontSize = 27.sp,
+                    fontSize = 29.sp,
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
@@ -335,23 +358,23 @@ fun NewsScreen(
                         val active = activeFilter == label
                         Box(
                             Modifier
-                                .height(36.dp)
+                                .height(40.dp)
                                 .clip(CircleShape)
                                 .background(if (active) palette.textHigh else palette.card)
-                                .border(0.8.dp, if (active) palette.textHigh else palette.divider, CircleShape)
+                                .border(0.85.dp, if (active) palette.textHigh else palette.divider, CircleShape)
                                 .clickable { activeFilter = label }
-                                .padding(horizontal = 16.dp),
+                                .padding(horizontal = 17.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 if (label == "Todo mundo assistindo") {
-                                    Icon(Icons.Filled.Whatshot, null, tint = RedNetflix, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Filled.Whatshot, null, tint = RedNetflix, modifier = Modifier.size(18.dp))
                                 }
                                 Text(
                                     label,
                                     color = if (active) palette.bg else palette.textHigh,
-                                    fontSize = 13.5.sp,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Bold,
                                     maxLines = 1,
                                 )
                             }

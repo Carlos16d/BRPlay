@@ -70,6 +70,26 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            pickFirsts += listOf(
+                "META-INF/INDEX.LIST",
+                "META-INF/io.netty.versions.properties",
+            )
+        }
+        jniLibs {
+            pickFirsts += listOf(
+                "lib/arm64-v8a/libtorrent4j.so",
+                "lib/armeabi-v7a/libtorrent4j.so",
+                "lib/x86/libtorrent4j.so",
+                "lib/x86_64/libtorrent4j.so",
+                "lib/arm64-v8a/libvlc.so",
+                "lib/armeabi-v7a/libvlc.so",
+                "lib/x86/libvlc.so",
+                "lib/x86_64/libvlc.so",
+                "lib/arm64-v8a/libc++_shared.so",
+                "lib/armeabi-v7a/libc++_shared.so",
+                "lib/x86/libc++_shared.so",
+                "lib/x86_64/libc++_shared.so",
+            )
         }
     }
 }
@@ -101,4 +121,10 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.4.1")
     implementation("androidx.media3:media3-session:1.4.1")
 
+    // Native torrent streaming engine (Carlos16d/TorrentPlay)
+    implementation("org.libtorrent4j:libtorrent4j:2.1.0-38")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm64:2.1.0-38")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm:2.1.0-38")
+    implementation("org.nanohttpd:nanohttpd:2.3.1")
+    implementation("org.videolan.android:libvlc-all:3.5.1")
 }

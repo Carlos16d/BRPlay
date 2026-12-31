@@ -8,6 +8,10 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -18,21 +22,33 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -52,6 +68,7 @@ import com.example.mynative.brplay.ui.components.StatusBarBlurStrip
 import com.example.mynative.brplay.ui.components.liquidBackdropSource
 import com.example.mynative.brplay.ui.components.rememberLiquidBackdropState
 import com.example.mynative.brplay.ui.screens.AdminScreen
+import com.example.mynative.brplay.ui.screens.AvatarTile
 import com.example.mynative.brplay.ui.screens.DetailSheet
 import com.example.mynative.brplay.ui.screens.HomeScreen
 import com.example.mynative.brplay.ui.screens.LoginScreen
@@ -61,8 +78,16 @@ import com.example.mynative.brplay.ui.screens.ProfilesScreen
 import com.example.mynative.brplay.ui.screens.SearchOverlay
 import com.example.mynative.brplay.ui.theme.BRPlayTheme
 import com.example.mynative.brplay.ui.theme.LocalBrPlayPalette
+import com.example.mynative.brplay.ui.theme.RedNetflix
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+private data class ProfileLaunchFlight(
+    val profile: Profile,
+    val originCenter: Offset,
+    val baseSizePx: Float,
+)
 
 sealed interface Route {
     data object Login : Route
@@ -197,7 +222,81 @@ private fun AppRoot() {
             movie.firstPlayableUrl()?.let { player = it to movie.primaryLabel() }
         }
 
-        Box(Modifier.fillMaxSize().background(palette.bg)) {
+        // Shared-element seamless profile launch state (never blinks out & reappears!)
+        val density = LocalDensity.current
+        var flight by remember { mutableStateOf<ProfileLaunchFlight?>(null) }
+        var flightPhase by remember { mutableIntStateOf(0) } // 0=idle, 1=zoomCenter, 2=swoopToDock
+        var dockAvatarTopLeft by remember { mutableStateOf<Offset?>(null) }
+        var dockAvatarSizePx by remember { mutableFloatStateOf(0f) }
+        var hideDockAvatarDuringFlight by remember { mutableStateOf(false) }
+
+        val flightX = remember { Animatable(0f) }
+        val flightY = remember { Animatable(0f) }
+        val flightScale = remember { Animatable(1f) }
+        val flightAlpha = remember { Animatable(1f) }
+        val flightDim = remember { Animatable(0f) }
+
+        BoxWithConstraints(Modifier.fillMaxSize().background(palette.bg)) {
+            val rootW = with(density) { maxWidth.toPx() }
+            val rootH = with(density) { maxHeight.toPx() }
+
+            val startSeamlessProfileLaunch: (Profile, Offset, Float) -> Unit = { profile, originCenter, baseSizePx ->
+                if (flight == null) {
+                    flight = ProfileLaunchFlight(profile, originCenter, baseSizePx)
+                    flightPhase = 1
+                    hideDockAvatarDuringFlight = true
+                    scope.launch {
+                        repo.setActiveProfile(profile.id)
+                        tab = DockTab.Home
+                        searchOpen = false
+                        dockCompact = false
+
+                        flightX.snapTo(originCenter.x)
+                        flightY.snapTo(originCenter.y)
+                        flightScale.snapTo(1f)
+                        flightAlpha.snapTo(1f)
+                        flightDim.snapTo(0f)
+
+                        val centerX = rootW / 2f
+                        val centerY = rootH / 2f - with(density) { 18.dp.toPx() }
+
+                        // Phase 1: Pop smoothly to center with Netflix glow & spinner underneath
+                        launch { flightDim.animateTo(1f, tween(220)) }
+                        launch { flightX.animateTo(centerX, spring(dampingRatio = 0.78f, stiffness = 290f)) }
+                        launch { flightY.animateTo(centerY, spring(dampingRatio = 0.78f, stiffness = 290f)) }
+                        flightScale.animateTo(1.48f, spring(dampingRatio = 0.72f, stiffness = 320f))
+
+                        // Switch route to Home UNDERNEATH so DockBar measures its exact Perfil avatar coordinates!
+                        route = Route.Main
+                        delay(260)
+
+                        // Phase 2: Swoop directly into the exact measured coordinates of DockBar's Perfil slot!
+                        flightPhase = 2
+                        val fallbackDockW = (rootW * 0.92f).coerceAtMost(with(density) { 368.dp.toPx() })
+                        val fallbackLeft = (rootW - fallbackDockW) / 2f
+                        val targetSizePx = if (dockAvatarSizePx > 1f) dockAvatarSizePx else with(density) { 27.dp.toPx() }
+                        val targetCenter = dockAvatarTopLeft?.let {
+                            Offset(it.x + targetSizePx / 2f, it.y + targetSizePx / 2f)
+                        } ?: Offset(
+                            fallbackLeft + fallbackDockW * 0.875f,
+                            rootH - with(density) { 64.dp.toPx() },
+                        )
+                        val targetScale = (targetSizePx / baseSizePx).coerceIn(0.18f, 0.34f)
+
+                        launch { flightDim.animateTo(0f, tween(420, easing = LinearEasing)) }
+                        launch { flightX.animateTo(targetCenter.x, tween(520, easing = FastOutSlowInEasing)) }
+                        launch { flightY.animateTo(targetCenter.y, tween(520, easing = FastOutSlowInEasing)) }
+                        flightScale.animateTo(targetScale, tween(520, easing = FastOutSlowInEasing))
+
+                        // Touchdown: seamlessly reveal real dock avatar right underneath, then fade overlay
+                        hideDockAvatarDuringFlight = false
+                        flightAlpha.animateTo(0f, tween(120))
+                        flightPhase = 0
+                        flight = null
+                    }
+                }
+            }
+
             AnimatedContent(
                 targetState = route,
                 transitionSpec = {
@@ -220,6 +319,7 @@ private fun AppRoot() {
                                 route = Route.Main
                             }
                         },
+                        onPickWithOrigin = startSeamlessProfileLaunch,
                         onNewProfile = createProfile,
                         onUpdateProfile = updateProfile,
                         onDeleteProfile = deleteProfile,
@@ -327,7 +427,7 @@ private fun AppRoot() {
                                 onDismiss = { searchOpen = false },
                             )
 
-                            // 4) SINGLE unified Liquid Glass Dock (no labels, teste_interface icons + square avatar)
+                            // 4) SINGLE unified CNDY1390 Liquid Glass Dock (Início, Novidades, Busca, Perfil)
                             DockBar(
                                 active = tab,
                                 searchOpen = searchOpen,
@@ -346,6 +446,11 @@ private fun AppRoot() {
                                 hidden = categoriesOpen || searchOpen || detail != null,
                                 avatar = activeProfile?.avatar,
                                 avatarColorIndex = activeProfile?.colorIndex ?: 0,
+                                hideProfileAvatar = hideDockAvatarDuringFlight,
+                                onProfileAvatarPositioned = { pos, sizePx ->
+                                    dockAvatarTopLeft = pos
+                                    dockAvatarSizePx = sizePx
+                                },
                                 backdrop = mainBackdrop,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
@@ -363,6 +468,72 @@ private fun AppRoot() {
                                 onPlay = { url, title -> player = url to title },
                             )
                         }
+                    }
+                }
+            }
+
+            // Root-level flying avatar overlay bridging Profiles -> Main straight into DockBar's Perfil slot!
+            flight?.let { activeFlight ->
+                val baseDp = with(density) { activeFlight.baseSizePx.toDp() }
+                Box(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(palette.bg.copy(alpha = flightDim.value)),
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = flightDim.value }
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        RedNetflix.copy(alpha = if (palette.isLight) 0.08f else 0.16f),
+                                        Color.Transparent,
+                                    ),
+                                    center = Offset(rootW / 2f, rootH / 2f - 40f),
+                                    radius = rootW * 0.62f,
+                                )
+                            ),
+                    )
+                    Box(
+                        Modifier
+                            .offset {
+                                IntOffset(
+                                    (flightX.value - activeFlight.baseSizePx / 2f).roundToInt(),
+                                    (flightY.value - activeFlight.baseSizePx / 2f).roundToInt(),
+                                )
+                            }
+                            .size(baseDp)
+                            .graphicsLayer {
+                                scaleX = flightScale.value
+                                scaleY = flightScale.value
+                                alpha = flightAlpha.value
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AvatarTile(
+                            avatar = activeFlight.profile.avatar,
+                            colorIndex = activeFlight.profile.colorIndex,
+                            name = activeFlight.profile.name,
+                            size = baseDp.value.roundToInt(),
+                            borderWhite = true,
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = flightPhase == 1,
+                        enter = fadeIn(tween(200, delayMillis = 100)),
+                        exit = fadeOut(tween(150)),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(top = 248.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            color = RedNetflix,
+                            trackColor = palette.divider,
+                            strokeWidth = 3.2.dp,
+                            modifier = Modifier.size(34.dp),
+                        )
                     }
                 }
             }

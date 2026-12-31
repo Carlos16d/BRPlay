@@ -53,10 +53,20 @@ data class TmdbCastMember(val name: String = "")
 data class TmdbCredits(val cast: List<TmdbCastMember> = emptyList())
 
 @Serializable
-data class TmdbVideo(val key: String = "", val site: String = "", val type: String = "")
+data class TmdbVideo(
+    val key: String = "",
+    val site: String = "",
+    val type: String = "",
+    val name: String = "",
+    val iso_639_1: String? = null,
+    val official: Boolean = false,
+)
 
 @Serializable
 data class TmdbVideos(val results: List<TmdbVideo> = emptyList())
+
+@Serializable
+data class TmdbExternalIds(val imdb_id: String? = null)
 
 @Serializable
 data class TmdbSeasonSummary(
@@ -85,6 +95,7 @@ data class TmdbDetailResponse(
     val seasons: List<TmdbSeasonSummary> = emptyList(),
     val credits: TmdbCredits? = null,
     val videos: TmdbVideos? = null,
+    val external_ids: TmdbExternalIds? = null,
 )
 
 @Serializable
@@ -119,13 +130,21 @@ interface TmdbApi {
         @Query("api_key") apiKey: String,
     ): ResponseBody
 
+    @GET("{mediaType}/{id}/videos")
+    suspend fun videos(
+        @Path("mediaType") mediaType: String,
+        @Path("id") id: Long,
+        @Query("api_key") apiKey: String,
+        @Query("language") language: String? = null,
+    ): ResponseBody
+
     @GET("{mediaType}/{id}")
     suspend fun details(
         @Path("mediaType") mediaType: String,
         @Path("id") id: Long,
         @Query("api_key") apiKey: String,
         @Query("language") language: String = "pt-BR",
-        @Query("append_to_response") append: String = "credits,videos",
+        @Query("append_to_response") append: String = "credits,videos,external_ids",
     ): ResponseBody
 
     @GET("tv/{id}/season/{seasonNumber}")

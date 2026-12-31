@@ -56,6 +56,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -66,10 +68,18 @@ import com.example.mynative.brplay.data.Movie
 import com.example.mynative.brplay.ui.theme.LocalBrPlayPalette
 import kotlin.math.roundToInt
 
+fun logoPositionAlignment(pos: String): Alignment = when (pos) {
+    "top_left" -> Alignment.TopStart
+    "top_center" -> Alignment.TopCenter
+    "center" -> Alignment.Center
+    "bottom_left" -> Alignment.BottomStart
+    else -> Alignment.BottomCenter
+}
+
 enum class DockTab(val label: String) {
     Home("Início"),
     News("Novidades"),
-    Search("Buscar"),
+    Search("Busca"),
     Profile("Perfil"),
 }
 
@@ -174,6 +184,8 @@ fun DockBar(
     hidden: Boolean = false,
     avatar: String? = null,
     avatarColorIndex: Int = 0,
+    hideProfileAvatar: Boolean = false,
+    onProfileAvatarPositioned: (Offset, Float) -> Unit = { _, _ -> },
     backdrop: LiquidBackdropState? = LocalLiquidBackdrop.current,
     modifier: Modifier = Modifier,
 ) {
@@ -201,17 +213,17 @@ fun DockBar(
     )
 
     val capsuleHeight: Dp by animateDpAsState(
-        targetValue = if (compact) 52.dp else 63.dp,
+        targetValue = if (compact) 58.dp else 72.dp,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
         label = "capsuleHeight",
     )
     val maxBarWidth: Dp by animateDpAsState(
-        targetValue = if (compact) 232.dp else 282.dp,
+        targetValue = if (compact) 316.dp else 368.dp,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
         label = "capsuleMaxWidth",
     )
     val hiddenOffsetY: Dp by animateDpAsState(
-        targetValue = if (hidden) 120.dp else 0.dp,
+        targetValue = if (hidden) 128.dp else 0.dp,
         animationSpec = spring(dampingRatio = 0.82f, stiffness = 340f),
         label = "dockHideY",
     )
@@ -222,13 +234,13 @@ fun DockBar(
     )
 
     val iconSize: Dp by animateDpAsState(
-        targetValue = if (compact) 26.dp else 31.dp,
+        targetValue = if (compact) 23.dp else 27.dp,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = 380f),
         label = "dockIconSize",
     )
 
-    val activeColor = if (palette.isLight) Color(0xFF0A0A0D) else Color.White
-    val inactiveColor = if (palette.isLight) Color(0xFF5D6672) else Color(0xFF6C7883)
+    val activeColor = if (palette.isLight) palette.accent else Color(0xFFFFA056)
+    val inactiveColor = if (palette.isLight) Color(0xFF424A56) else Color.White.copy(alpha = 0.86f)
 
     Box(
         modifier = modifier
@@ -242,20 +254,20 @@ fun DockBar(
         GlassSurface(
             modifier = Modifier
                 .widthIn(max = maxBarWidth)
-                .fillMaxWidth(if (compact) 0.64f else 0.76f)
+                .fillMaxWidth(if (compact) 0.80f else 0.92f)
                 .height(capsuleHeight),
             shape = CircleShape,
             cornerRadius = capsuleHeight / 2,
-            glassOpacity = glassOpacity,
-            blurDp = 3.5.dp,
-            refractionDp = 26.dp,
+            glassOpacity = glassOpacity.coerceAtLeast(32),
+            blurDp = 6.dp,
+            refractionDp = 28.dp,
             backdrop = backdrop,
             contentAlignment = Alignment.Center,
         ) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 4.dp, vertical = 3.5.dp)
+                    .padding(horizontal = 5.dp, vertical = 4.dp)
                     .pointerInput(allTabs) {
                         detectHorizontalDragGestures(
                             onDragStart = { offset ->
@@ -288,7 +300,7 @@ fun DockBar(
                             drawCircle(
                                 brush = Brush.radialGradient(
                                     colors = listOf(
-                                        activeColor.copy(alpha = (if (palette.isLight) 0.08f else 0.14f) + lift * 0.14f),
+                                        activeColor.copy(alpha = (if (palette.isLight) 0.14f else 0.22f) + lift * 0.14f),
                                         Color.Transparent,
                                     ),
                                     center = Offset(cx, size.height * 0.5f),
@@ -307,32 +319,32 @@ fun DockBar(
                         .width(cellWidth)
                         .fillMaxHeight()
                         .graphicsLayer {
-                            scaleX = 1f + lift * 0.11f
-                            scaleY = 1f + lift * 0.16f
+                            scaleX = 1f + lift * 0.08f
+                            scaleY = 1f + lift * 0.12f
                         }
                         .clip(CircleShape)
                         .background(
                             Brush.verticalGradient(
                                 if (palette.isLight) {
                                     listOf(
-                                        Color.White.copy(alpha = 0.72f + lift * 0.18f),
-                                        Color.Black.copy(alpha = 0.06f + lift * 0.04f),
+                                        Color.White.copy(alpha = 0.80f + lift * 0.14f),
+                                        activeColor.copy(alpha = 0.12f + lift * 0.06f),
                                     )
                                 } else {
                                     listOf(
-                                        Color.White.copy(alpha = 0.22f + lift * 0.14f),
+                                        Color.White.copy(alpha = 0.24f + lift * 0.14f),
                                         Color.White.copy(alpha = 0.10f + lift * 0.06f),
                                     )
                                 }
                             )
                         )
                         .border(
-                            width = 0.75.dp,
+                            width = 0.8.dp,
                             brush = Brush.verticalGradient(
                                 if (palette.isLight) {
-                                    listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.08f))
+                                    listOf(Color.White.copy(alpha = 0.96f), activeColor.copy(alpha = 0.25f))
                                 } else {
-                                    listOf(Color.White.copy(alpha = 0.44f), Color.White.copy(alpha = 0.10f))
+                                    listOf(Color.White.copy(alpha = 0.48f), activeColor.copy(alpha = 0.22f))
                                 }
                             ),
                             shape = CircleShape,
@@ -351,8 +363,8 @@ fun DockBar(
                         val pressed by interaction.collectIsPressedAsState()
                         val itemScale by animateFloatAsState(
                             targetValue = when {
-                                pressed -> 0.86f
-                                focused -> 1.06f + lift * 0.08f
+                                pressed -> 0.88f
+                                focused -> 1.05f + lift * 0.07f
                                 else -> 1f
                             },
                             animationSpec = spring(dampingRatio = 0.56f, stiffness = 460f),
@@ -370,12 +382,13 @@ fun DockBar(
                                 ) { onChange(tab) },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Box(
+                            Column(
                                 modifier = Modifier.graphicsLayer {
                                     scaleX = itemScale
                                     scaleY = itemScale
                                 },
-                                contentAlignment = Alignment.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 3.dp, Alignment.CenterVertically),
                             ) {
                                 when (tab) {
                                     DockTab.Home -> HomeGlyph(
@@ -393,11 +406,34 @@ fun DockBar(
                                         color = iconColor,
                                         modifier = Modifier.size(iconSize),
                                     )
-                                    DockTab.Profile -> SquareAvatarIcon(
-                                        avatar = avatar,
-                                        active = focused,
-                                        borderColor = iconColor,
-                                        size = iconSize,
+                                    DockTab.Profile -> Box(
+                                        modifier = Modifier
+                                            .onGloballyPositioned { coords ->
+                                                val p = coords.positionInRoot()
+                                                val s = coords.size.width.toFloat().coerceAtLeast(1f)
+                                                onProfileAvatarPositioned(p, s)
+                                            }
+                                            .graphicsLayer {
+                                                alpha = if (hideProfileAvatar) 0f else 1f
+                                            },
+                                    ) {
+                                        SquareAvatarIcon(
+                                            avatar = avatar,
+                                            active = focused,
+                                            borderColor = iconColor,
+                                            size = iconSize,
+                                        )
+                                    }
+                                }
+                                if (!compact) {
+                                    Text(
+                                        text = tab.label,
+                                        color = iconColor,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (focused) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Clip,
                                     )
                                 }
                             }
@@ -578,10 +614,10 @@ fun Badge(text: String, color: Color, modifier: Modifier = Modifier) {
         modifier
             .clip(RoundedCornerShape(6.dp))
             .background(color)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .padding(horizontal = 7.dp, vertical = 2.5.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Text(text, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
     }
 }
 
@@ -596,69 +632,55 @@ fun MovieCard(movie: Movie, onClick: () -> Unit, modifier: Modifier = Modifier) 
         label = "cardScale",
     )
 
-    Column(
+    Box(
         modifier
-            .width(134.dp)
+            .width(136.dp)
+            .aspectRatio(0.667f)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.card)
+            .border(0.75.dp, palette.divider, RoundedCornerShape(14.dp))
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 onClick = onClick,
             ),
     ) {
+        if (movie.imageUrl.isNotBlank()) {
+            AsyncImage(
+                model = movie.imageUrl,
+                contentDescription = movie.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(movie.title.take(22), color = palette.textMid, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+        }
         Box(
             Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.667f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(palette.card)
-                .border(0.7.dp, palette.divider, RoundedCornerShape(14.dp)),
-        ) {
-            if (movie.imageUrl.isNotBlank()) {
-                AsyncImage(
-                    model = movie.imageUrl,
-                    contentDescription = movie.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(movie.title.take(18), color = palette.textMid, fontSize = 12.sp)
-                }
-            }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.84f))
-                        )
-                    ),
-            )
-            Row(
-                Modifier.align(Alignment.BottomStart).padding(6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (movie.resolution.isNotBlank()) Badge(movie.resolution.uppercase(), palette.accent)
-                if (movie.isDubbed) Badge("DUB", Color(0xFFE67E22))
-                if (movie.isSubtitled) Badge("LEG", Color(0xFF8E44AD))
-                if (movie.isNew) Badge("NOVO", Color(0xFFE50914))
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            movie.title,
-            color = palette.textHigh,
-            fontSize = 13.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+                .height(54.dp)
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.84f))
+                    )
+                ),
         )
+        Row(
+            Modifier.align(Alignment.BottomStart).padding(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (movie.resolution.isNotBlank()) Badge(movie.resolution.uppercase(), palette.accent)
+            if (movie.isDubbed) Badge("DUB", Color(0xFFE67E22))
+            if (movie.isSubtitled) Badge("LEG", Color(0xFF8E44AD))
+            if (movie.isNew) Badge("NOVO", Color(0xFFE50914))
+        }
     }
 }
 
@@ -666,16 +688,16 @@ fun MovieCard(movie: Movie, onClick: () -> Unit, modifier: Modifier = Modifier) 
 fun SectionHeader(title: String, modifier: Modifier = Modifier, onMore: (() -> Unit)? = null) {
     val palette = LocalBrPlayPalette.current
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, color = palette.textHigh, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+        Text(title, color = palette.textHigh, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
         if (onMore != null) {
             Text(
                 "›",
                 color = palette.textLow,
-                fontSize = 24.sp,
+                fontSize = 26.sp,
                 modifier = Modifier.clickable(onClick = onMore),
             )
         }

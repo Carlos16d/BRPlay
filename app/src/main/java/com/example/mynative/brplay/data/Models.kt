@@ -60,6 +60,8 @@ data class Movie(
     val section: String = "Em Alta",
     val pageName: String = "Home", // Primary destination page
     val visibleIn: List<String> = emptyList(), // Extra pages where this title also appears
+    val logoPosition: String = "bottom_center", // top_left, top_center, center, bottom_left, bottom_center
+    val imdbId: String = "",
 )
 
 fun Movie.isVisibleOnPage(target: String): Boolean =
@@ -77,7 +79,21 @@ data class Banner(
     val imageUrl: String = "",
     val genre: String = "",
     val logoUrl: String = "",
+    val logoPosition: String = "bottom_center",
 )
+
+data class LogoPositionOption(val id: String, val label: String)
+
+val LOGO_POSITIONS = listOf(
+    LogoPositionOption("top_left", "Topo Esq."),
+    LogoPositionOption("top_center", "Topo Centro"),
+    LogoPositionOption("center", "Centro"),
+    LogoPositionOption("bottom_left", "Base Esq."),
+    LogoPositionOption("bottom_center", "Base Centro"),
+)
+
+fun logoPositionLabel(id: String): String =
+    LOGO_POSITIONS.firstOrNull { it.id == id }?.label ?: "Base Centro"
 
 @Serializable
 data class Carousel(val name: String, val movies: List<Movie> = emptyList())
@@ -131,6 +147,27 @@ data class TmdbMediaImages(
     val posters: List<TmdbPosterOption> = emptyList(),
     val logos: List<TmdbPosterOption> = emptyList(),
     val backdrops: List<TmdbPosterOption> = emptyList(),
+)
+
+data class TmdbVideoOption(
+    val key: String,
+    val name: String,
+    val site: String,
+    val type: String,
+    val lang: String,
+    val official: Boolean = false,
+) {
+    val youtubeUrl: String get() = "https://www.youtube.com/watch?v=$key"
+}
+
+data class TorrentResult(
+    val title: String,
+    val quality: String,
+    val size: String,
+    val seeders: Int,
+    val source: String,
+    val magnetUri: String,
+    val infoHash: String = "",
 )
 
 data class TmdbDetailedMeta(

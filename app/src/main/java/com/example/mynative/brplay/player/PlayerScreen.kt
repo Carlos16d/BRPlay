@@ -1,35 +1,86 @@
 package com.example.mynative.brplay.player
 
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.ContextWrapper
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.view.WindowManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -39,38 +90,113 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.example.mynative.brplay.data.looksLikeTorrent
 import kotlinx.coroutines.delay
+import org.videolan.libvlc.LibVLC
+import org.videolan.libvlc.Media
+import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.util.VLCVideoLayout
+import java.io.File
+import java.io.IOException
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+
+fun extractYouTubeId(rawUrl: String): String? {
+    val url = rawUrl.trim()
+    if (url.isBlank()) return null
+    val patterns = listOf(
+        Regex("(?:youtube\\.com/watch\\?.*v=|youtube-nocookie\\.com/embed/|youtube\\.com/embed/|youtube\\.com/shorts/|youtu\\.be/)([A-Za-z0-9_-]{11})"),
+    )
+    for (p in patterns) {
+        val id = p.find(url)?.groupValues?.getOrNull(1)
+        if (!id.isNullOrBlank()) return id
+    }
+    return null
+}
+
+private fun formatMillis(ms: Long): String {
+    val totalSec = (ms.coerceAtLeast(0L) / 1000L)
+    val h = totalSec / 3600L
+    val m = (totalSec % 3600L) / 60L
+    val s = totalSec % 60L
+    return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+    else String.format(Locale.US, "%02d:%02d", m, s)
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+private data class TrackOption(val id: Int, val name: String)
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-@androidx.compose.runtime.Composable
+@Composable
 fun PlayerScreen(url: String, title: String, onBack: () -> Unit) {
     val context = LocalContext.current
-    val isTorrent = looksLikeTorrent(url)
+    val youtubeId = remember(url) { extractYouTubeId(url) }
+    val isTorrent = remember(url) { looksLikeTorrent(url) }
+
+    if (youtubeId != null) {
+        YouTubeEmbedPlayer(videoId = youtubeId, title = title, onBack = onBack)
+        return
+    }
+
+    if (isTorrent) {
+        TorrentVlcPlayer(source = url, title = title, onBack = onBack)
+        return
+    }
 
     val exo = remember(url) {
-        if (isTorrent) null else ExoPlayer.Builder(context).build().apply {
+        if (url.isBlank()) null else ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(url))
             repeatMode = Player.REPEAT_MODE_OFF
             prepare()
             playWhenReady = true
         }
     }
-    DisposableEffect(exo) { onDispose { exo?.release() } }
+    DisposableEffect(exo) {
+        val activity = context.findActivity()
+        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            exo?.release()
+        }
+    }
 
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(1L) }
     var playing by remember { mutableStateOf(true) }
-    var speedIndex by remember { mutableStateOf(0) }
+    var controlsVisible by remember { mutableStateOf(true) }
+    var speedIndex by remember { mutableIntStateOf(0) }
     val speeds = listOf(1.0f, 1.25f, 1.5f, 2.0f)
 
     LaunchedEffect(exo?.isPlaying) {
-        while (exo?.isPlaying == true) {
-            position = exo.currentPosition
+        while (exo != null) {
+            position = exo.currentPosition.coerceAtLeast(0L)
             duration = exo.duration.coerceAtLeast(1L)
-            delay(500)
+            playing = exo.isPlaying
+            delay(400)
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    LaunchedEffect(controlsVisible, playing) {
+        if (controlsVisible && playing) {
+            delay(4000)
+            controlsVisible = false
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { controlsVisible = !controlsVisible },
+    ) {
         if (exo != null) {
             AndroidView(
                 factory = { ctx ->
@@ -82,38 +208,118 @@ fun PlayerScreen(url: String, title: String, onBack: () -> Unit) {
                 },
                 modifier = Modifier.fillMaxSize(),
             )
-            Column(
-                Modifier.fillMaxSize().statusBarsPadding().safeDrawingPadding(),
-                verticalArrangement = Arrangement.SpaceBetween,
+            AnimatedVisibility(
+                visible = controlsVisible,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.fillMaxSize(),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White)
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Black.copy(alpha = 0.72f),
+                                0.3f to Color.Transparent,
+                                0.7f to Color.Transparent,
+                                1f to Color.Black.copy(alpha = 0.85f),
+                            )
+                        )
+                        .statusBarsPadding()
+                        .safeDrawingPadding(),
+                ) {
+                    Row(
+                        modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.size(48.dp).background(Color.White.copy(alpha = 0.16f), CircleShape),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White, modifier = Modifier.size(26.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            title,
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
-                    Text(title, color = Color.White, fontSize = 15.sp, maxLines = 1, modifier = Modifier.padding(end = 12.dp))
-                }
-                Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                    Slider(
-                        value = position.toFloat(),
-                        valueRange = 0f..duration.toFloat(),
-                        onValueChange = { exo.seekTo(it.toLong()) },
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = {
-                            playing = !playing
-                            exo.playWhenReady = playing
-                        }) {
+
+                    Row(
+                        modifier = Modifier.align(Alignment.Center),
+                        horizontalArrangement = Arrangement.spacedBy(28.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = { exo.seekTo((exo.currentPosition - 10_000L).coerceAtLeast(0L)) },
+                            modifier = Modifier.size(56.dp).background(Color.White.copy(alpha = 0.16f), CircleShape),
+                        ) {
+                            Icon(Icons.Filled.Replay10, "Voltar 10s", tint = Color.White, modifier = Modifier.size(32.dp))
+                        }
+                        IconButton(
+                            onClick = {
+                                val next = !playing
+                                playing = next
+                                exo.playWhenReady = next
+                            },
+                            modifier = Modifier.size(72.dp).background(Color.White, CircleShape),
+                        ) {
                             Icon(
                                 if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                "Play/Pause", tint = Color.White,
+                                "Play/Pause",
+                                tint = Color.Black,
+                                modifier = Modifier.size(42.dp),
                             )
                         }
-                        IconButton(onClick = {
-                            speedIndex = (speedIndex + 1) % speeds.size
-                            exo.setPlaybackSpeed(speeds[speedIndex])
-                        }) {
-                            Icon(Icons.Filled.Speed, "Velocidade", tint = Color.White)
-                            Text("${speeds[speedIndex]}x", color = Color.White, fontSize = 11.sp)
+                        IconButton(
+                            onClick = { exo.seekTo((exo.currentPosition + 10_000L).coerceAtMost(duration)) },
+                            modifier = Modifier.size(56.dp).background(Color.White.copy(alpha = 0.16f), CircleShape),
+                        ) {
+                            Icon(Icons.Filled.Forward10, "Avançar 10s", tint = Color.White, modifier = Modifier.size(32.dp))
+                        }
+                    }
+
+                    Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        Slider(
+                            value = position.toFloat().coerceIn(0f, duration.toFloat()),
+                            valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
+                            onValueChange = { exo.seekTo(it.toLong()) },
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color(0xFFE50914),
+                                activeTrackColor = Color(0xFFE50914),
+                                inactiveTrackColor = Color.White.copy(alpha = 0.30f),
+                            ),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "${formatMillis(position)} / ${formatMillis(duration)}",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
+                                    .clickable {
+                                        speedIndex = (speedIndex + 1) % speeds.size
+                                        exo.setPlaybackSpeed(speeds[speedIndex])
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(Icons.Filled.Speed, "Velocidade", tint = Color.White, modifier = Modifier.size(18.dp))
+                                Text("${speeds[speedIndex]}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
@@ -124,17 +330,955 @@ fun PlayerScreen(url: String, title: String, onBack: () -> Unit) {
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White)
+                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White, modifier = Modifier.size(28.dp))
                 }
-                Text(title, color = Color.White, fontSize = 18.sp, modifier = Modifier.padding(12.dp))
+                Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(12.dp))
                 Text(
-                    if (isTorrent) "Magnet/.torrent detectado. Conecte aqui o seu próprio motor de streaming torrent."
-                    else "Nenhum stream direto disponível para este item.",
-                    color = Color.White.copy(alpha = 0.75f),
-                    fontSize = 14.sp,
+                    "Nenhum stream direto disponível para este item.",
+                    color = Color.White.copy(alpha = 0.78f),
+                    fontSize = 15.sp,
+                    textAlign = TextAlign.Center,
                 )
             }
+        }
+    }
+}
+
+/**
+ * Native torrent streaming player powered by Carlos16d/TorrentPlay:
+ * TorrentEngine (libtorrent4j adaptive bandwidth + startup gate + fast seek)
+ * -> StreamServer (NanoHTTPD HTTP 206 Range on 127.0.0.1:8080)
+ * -> LibVLC (HW decoding, low-latency prefetch, audio & subtitle track selection).
+ */
+@Composable
+private fun TorrentVlcPlayer(source: String, title: String, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    val seekExecutor = remember { Executors.newSingleThreadExecutor() }
+    val seekGeneration = remember { AtomicInteger(0) }
+    val waitingFirstFrame = remember { AtomicBoolean(true) }
+    val waitingSeekFrame = remember { AtomicBoolean(false) }
+
+    var engineReady by remember(source) { mutableStateOf(false) }
+    var statusLog by remember(source) { mutableStateOf("Iniciando motor libtorrent...") }
+    var errorMessage by remember(source) { mutableStateOf<String?>(null) }
+    var isBuffering by remember(source) { mutableStateOf(true) }
+    var isPlaying by remember(source) { mutableStateOf(false) }
+    var controlsVisible by remember(source) { mutableStateOf(true) }
+    var statsText by remember(source) { mutableStateOf("Aguardando peers...") }
+    var fileLabel by remember(source) { mutableStateOf("") }
+    var positionMs by remember(source) { mutableLongStateOf(0L) }
+    var durationMs by remember(source) { mutableLongStateOf(0L) }
+    var isDraggingSlider by remember(source) { mutableStateOf(false) }
+    var sliderDragMs by remember(source) { mutableFloatStateOf(0f) }
+    var speedIndex by remember(source) { mutableIntStateOf(0) }
+    val speeds = listOf(1.0f, 1.25f, 1.5f, 2.0f)
+
+    var showAudioMenu by remember { mutableStateOf(false) }
+    var showSubtitleMenu by remember { mutableStateOf(false) }
+    var audioTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
+    var currentAudioTrack by remember { mutableIntStateOf(-1) }
+    var subtitleTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
+    var currentSubtitleTrack by remember { mutableIntStateOf(-1) }
+    var retryNonce by remember { mutableIntStateOf(0) }
+
+    val holder = remember(source, retryNonce) {
+        val options = arrayListOf(
+            "--network-caching=400",
+            "--file-caching=200",
+            "--live-caching=300",
+            "--prefetch-buffer-size=2048",
+            "--prefetch-read-size=65536",
+            "--drop-late-frames",
+        )
+        val libVLC = LibVLC(context.applicationContext, options)
+        val vlcPlayer = MediaPlayer(libVLC)
+        val saveDir = File(context.cacheDir, "brplay_torrent").apply { mkdirs() }
+        object {
+            val vlc: LibVLC = libVLC
+            val player: MediaPlayer = vlcPlayer
+            val dir: File = saveDir
+            var engine: TorrentEngine? = null
+            var server: StreamServer? = null
+            var viewsAttached: Boolean = false
+            var disposed: Boolean = false
+            var lastStartMs: Long = 0L
+            var pendingSeekTargetMs: Long = -1L
+            var pendingSeekExpiresAt: Long = 0L
+        }
+    }
+
+    fun playMediaFromMs(startMs: Long) {
+        val server = holder.server ?: return
+        if (holder.disposed) return
+        runCatching {
+            val media = Media(holder.vlc, Uri.parse(server.streamUrl))
+            media.setHWDecoderEnabled(true, false)
+            media.addOption(":network-caching=400")
+            media.addOption(":file-caching=200")
+            media.addOption(":prefetch-buffer-size=2048")
+            media.addOption(":prefetch-read-size=65536")
+            media.addOption(":drop-late-frames")
+            if (startMs > 500L) {
+                media.addOption(String.format(Locale.US, ":start-time=%.1f", startMs / 1000.0))
+            }
+            holder.player.media = media
+            media.release()
+            holder.player.play()
+        }.onFailure { err ->
+            mainHandler.post {
+                if (!holder.disposed) {
+                    errorMessage = "Erro ao abrir player LibVLC: ${err.message}"
+                    isBuffering = false
+                }
+            }
+        }
+    }
+
+    fun seekToTimeMs(targetMs: Long) {
+        val dur = durationMs
+        if (dur <= 0L || holder.disposed) return
+        val engine = holder.engine ?: return
+        val clampedMs = targetMs.coerceIn(0L, dur)
+        val currentMs = holder.player.time.coerceAtLeast(0L)
+        val isFarSeek = kotlin.math.abs(clampedMs - currentMs) > 30_000L
+        val gen = seekGeneration.incrementAndGet()
+
+        holder.pendingSeekTargetMs = clampedMs
+        holder.pendingSeekExpiresAt = System.currentTimeMillis() + 15_000L
+        waitingFirstFrame.set(false)
+        waitingSeekFrame.set(true)
+        positionMs = clampedMs
+        isBuffering = true
+
+        if (!isFarSeek) {
+            runCatching {
+                holder.player.time = clampedMs
+            }.onFailure {
+                waitingSeekFrame.set(false)
+                isBuffering = false
+            }
+            return
+        }
+
+        // Long seek (>30s): cancel old HTTP stream immediately and restart at exact keyframe
+        engine.nextMainStreamId()
+        seekExecutor.execute {
+            if (gen != seekGeneration.get() || holder.disposed) return@execute
+            engine.beginFastSeek()
+            mainHandler.postAtFrontOfQueue {
+                if (gen != seekGeneration.get() || holder.disposed) return@postAtFrontOfQueue
+                statusLog = "Buscando ${formatMillis(clampedMs)}..."
+                runCatching {
+                    holder.player.stop()
+                    playMediaFromMs(clampedMs)
+                }.onFailure {
+                    isBuffering = false
+                    waitingSeekFrame.set(false)
+                }
+            }
+        }
+    }
+
+    DisposableEffect(holder) {
+        val activity = context.findActivity()
+        holder.player.setEventListener { event ->
+            when (event.type) {
+                MediaPlayer.Event.Playing -> mainHandler.post {
+                    if (holder.disposed) return@post
+                    isPlaying = true
+                    activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    if (!waitingFirstFrame.get() && !waitingSeekFrame.get()) {
+                        isBuffering = false
+                    }
+                }
+                MediaPlayer.Event.TimeChanged -> {
+                    if (waitingFirstFrame.get()) {
+                        waitingFirstFrame.set(false)
+                        holder.engine?.onPlaybackStarted()
+                        mainHandler.post {
+                            if (!holder.disposed) {
+                                isBuffering = false
+                                isPlaying = true
+                            }
+                        }
+                    } else if (waitingSeekFrame.get()) {
+                        val t = event.timeChanged
+                        val target = holder.pendingSeekTargetMs
+                        if (target < 0L || kotlin.math.abs(t - target) < 8_000L || System.currentTimeMillis() > holder.pendingSeekExpiresAt) {
+                            waitingSeekFrame.set(false)
+                            holder.pendingSeekTargetMs = -1L
+                            holder.engine?.onSeekCompleted()
+                            mainHandler.post {
+                                if (!holder.disposed) {
+                                    isBuffering = false
+                                }
+                            }
+                        }
+                    }
+                }
+                MediaPlayer.Event.Buffering -> {
+                    val pct = event.buffering
+                    mainHandler.post {
+                        if (holder.disposed) return@post
+                        if (pct >= 100f && !waitingFirstFrame.get() && !waitingSeekFrame.get()) {
+                            isBuffering = false
+                        } else if (pct < 98f && engineReady) {
+                            isBuffering = true
+                        }
+                    }
+                }
+                MediaPlayer.Event.LengthChanged -> {
+                    val len = event.lengthChanged
+                    if (len > 0L) {
+                        mainHandler.post {
+                            if (!holder.disposed) durationMs = len
+                        }
+                    }
+                }
+                MediaPlayer.Event.Paused,
+                MediaPlayer.Event.Stopped,
+                MediaPlayer.Event.EndReached -> mainHandler.post {
+                    if (holder.disposed) return@post
+                    isPlaying = false
+                    activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                MediaPlayer.Event.EncounteredError -> mainHandler.post {
+                    if (holder.disposed) return@post
+                    isBuffering = false
+                    errorMessage = "Erro de reprodução no LibVLC."
+                }
+            }
+        }
+
+        val listener = object : TorrentEngine.EngineListener {
+            override fun onLog(message: String) {
+                mainHandler.post {
+                    if (!holder.disposed) statusLog = message
+                }
+            }
+
+            override fun onReady(videoFile: File, fileSize: Long, numPieces: Int, fileName: String) {
+                mainHandler.post {
+                    if (holder.disposed) return@post
+                    fileLabel = fileName
+                    engineReady = true
+                    waitingFirstFrame.set(true)
+                    waitingSeekFrame.set(false)
+                    errorMessage = null
+                    statusLog = "Abrindo player..."
+                    holder.server?.setVideoFile(videoFile)
+                    playMediaFromMs(holder.lastStartMs)
+                }
+            }
+
+            override fun onError(message: String) {
+                mainHandler.post {
+                    if (holder.disposed) return@post
+                    errorMessage = message
+                    isBuffering = false
+                }
+            }
+
+            override fun onBufferState(buffering: Boolean) {
+                mainHandler.post {
+                    if (holder.disposed) return@post
+                    if (buffering || waitingFirstFrame.get() || waitingSeekFrame.get()) {
+                        isBuffering = true
+                    } else if (engineReady && isPlaying) {
+                        isBuffering = false
+                    }
+                }
+            }
+        }
+
+        val engine = TorrentEngine(holder.dir, listener)
+        holder.engine = engine
+        val server = StreamServer(engine)
+        holder.server = server
+
+        seekExecutor.execute {
+            try {
+                engine.initAsync()
+                var started = false
+                var lastErr: IOException? = null
+                for (attempt in 0..1) {
+                    try {
+                        server.start(65_000, false)
+                        started = true
+                        break
+                    } catch (e: IOException) {
+                        lastErr = e
+                        try {
+                            Thread.sleep(300)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                    }
+                }
+                if (!started) {
+                    mainHandler.post {
+                        if (!holder.disposed) {
+                            errorMessage = "Não foi possível iniciar o servidor HTTP local na porta 8080: ${lastErr?.message}"
+                            isBuffering = false
+                        }
+                    }
+                    return@execute
+                }
+                if (!holder.disposed) {
+                    engine.start(source)
+                }
+            } catch (t: Throwable) {
+                mainHandler.post {
+                    if (!holder.disposed) {
+                        errorMessage = "Falha ao iniciar motor torrent: ${t.message}"
+                        isBuffering = false
+                    }
+                }
+            }
+        }
+
+        onDispose {
+            holder.disposed = true
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            runCatching {
+                holder.player.setEventListener(null)
+                if (holder.viewsAttached) {
+                    holder.player.detachViews()
+                    holder.viewsAttached = false
+                }
+                holder.player.stop()
+                holder.player.release()
+            }
+            runCatching { holder.vlc.release() }
+            runCatching { holder.server?.stop() }
+            val engToClose = holder.engine
+            holder.engine = null
+            if (engToClose != null) {
+                Thread({
+                    runCatching { engToClose.destroy() }
+                }, "brplay-torrent-cleanup").apply {
+                    isDaemon = true
+                    start()
+                }
+            }
+            runCatching { seekExecutor.shutdownNow() }
+        }
+    }
+
+    // Poll playback position & real TorrentEngine stats HUD
+    LaunchedEffect(holder) {
+        while (!holder.disposed) {
+            val engine = holder.engine
+            if (engine != null && engine.isActive) {
+                val s = engine.stats
+                val mbPerSec = s.downloadRateBps / 1_048_576f
+                val modeLabel = when (s.mode) {
+                    TorrentEngine.BandwidthMode.TURBO -> "Turbo"
+                    TorrentEngine.BandwidthMode.BOOST -> "Boost"
+                    TorrentEngine.BandwidthMode.BUFFER_OK -> "Buffer OK"
+                    else -> "Normal"
+                }
+                val bufLabel = when {
+                    s.bufferAheadPieces > 0 -> {
+                        val endPiece = (s.currentPiece + s.bufferAheadPieces - 1).coerceAtMost((s.numPieces - 1).coerceAtLeast(0))
+                        "+${s.bufferAheadPieces}: ${s.currentPiece}..$endPiece"
+                    }
+                    s.windowReadyPieces > 0 -> "+0 | jan ${s.windowReadyPieces}/${s.windowTotalPieces}"
+                    else -> "+0"
+                }
+                statsText = String.format(
+                    Locale.getDefault(),
+                    "%.2f MB/s · %s · %d peers (%d seeds) · Peça %d/%d (%s)",
+                    mbPerSec,
+                    modeLabel,
+                    s.numPeers,
+                    s.numSeeds,
+                    s.currentPiece,
+                    s.numPieces,
+                    bufLabel,
+                )
+            }
+            if (engineReady && !isDraggingSlider && !waitingSeekFrame.get()) {
+                val t = holder.player.time
+                val len = holder.player.length
+                if (t >= 0L) positionMs = t
+                if (len > 0L) durationMs = len
+                isPlaying = holder.player.isPlaying
+            }
+            delay(500)
+        }
+    }
+
+    LaunchedEffect(controlsVisible, isPlaying, showAudioMenu, showSubtitleMenu) {
+        if (controlsVisible && isPlaying && !showAudioMenu && !showSubtitleMenu) {
+            delay(4500)
+            controlsVisible = false
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                if (showAudioMenu || showSubtitleMenu) {
+                    showAudioMenu = false
+                    showSubtitleMenu = false
+                } else {
+                    controlsVisible = !controlsVisible
+                }
+            },
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                VLCVideoLayout(ctx).apply {
+                    if (!holder.viewsAttached) {
+                        runCatching {
+                            holder.player.attachViews(this, null, true, false)
+                            holder.viewsAttached = true
+                        }
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+            onRelease = {
+                if (holder.viewsAttached) {
+                    runCatching { holder.player.detachViews() }
+                    holder.viewsAttached = false
+                }
+            },
+        )
+
+        // Startup / buffering overlay before first frame or during error
+        if (!engineReady && errorMessage == null) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.86f))
+                    .statusBarsPadding()
+                    .safeDrawingPadding()
+                    .padding(24.dp),
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.align(Alignment.TopStart).size(48.dp).background(Color.White.copy(alpha = 0.14f), CircleShape),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White, modifier = Modifier.size(26.dp))
+                }
+                Column(
+                    modifier = Modifier.align(Alignment.Center).fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CircularProgressIndicator(color = Color(0xFFFFA056), strokeWidth = 3.dp, modifier = Modifier.size(48.dp))
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        title,
+                        color = Color.White,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        statusLog,
+                        color = Color.White.copy(alpha = 0.86f),
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.10f))
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            statsText,
+                            color = Color(0xFFFFA056),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                if (!TorrentHelpers.openMagnetExternally(context, source)) {
+                                    Toast.makeText(context, "Nenhum app externo compatível encontrado.", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Icon(Icons.Filled.OpenInNew, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Externo", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("Magnet", source))
+                                Toast.makeText(context, "Link magnet copiado!", Toast.LENGTH_SHORT).show()
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Icon(Icons.Filled.ContentCopy, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Copiar", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        } else if (errorMessage != null) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFF060608).copy(alpha = 0.94f))
+                    .statusBarsPadding()
+                    .safeDrawingPadding()
+                    .padding(28.dp),
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.align(Alignment.TopStart).size(48.dp).background(Color.White.copy(alpha = 0.14f), CircleShape),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White, modifier = Modifier.size(26.dp))
+                }
+                Column(
+                    modifier = Modifier.align(Alignment.Center).fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Text(title, color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+                    Text(
+                        errorMessage.orEmpty(),
+                        color = Color.White.copy(alpha = 0.80f),
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                    Button(
+                        onClick = {
+                            errorMessage = null
+                            engineReady = false
+                            isBuffering = true
+                            statusLog = "Reconectando..."
+                            retryNonce++
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                    ) {
+                        Text("Tentar novamente", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            if (!TorrentHelpers.openMagnetExternally(context, source)) {
+                                Toast.makeText(context, "Nenhum app de torrent encontrado.", Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                    ) {
+                        Icon(Icons.Filled.OpenInNew, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Abrir em player externo", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        } else {
+            // In-playback buffering spinner
+            if (isBuffering) {
+                Box(Modifier.align(Alignment.Center)) {
+                CircularProgressIndicator(color = Color(0xFFFFA056), strokeWidth = 3.dp, modifier = Modifier.size(44.dp))
+            }
+        }
+
+        AnimatedVisibility(
+            visible = controlsVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.78f),
+                            0.28f to Color.Transparent,
+                            0.70f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.88f),
+                        )
+                    )
+                    .statusBarsPadding()
+                    .safeDrawingPadding(),
+            ) {
+                // Top bar + live stats HUD
+                Column(
+                    modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.size(46.dp).background(Color.White.copy(alpha = 0.16f), CircleShape),
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White, modifier = Modifier.size(24.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                title,
+                                color = Color.White,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (fileLabel.isNotBlank()) {
+                                Text(
+                                    fileLabel,
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    fontSize = 11.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                val tracks = holder.player.audioTracks
+                                currentAudioTrack = holder.player.audioTrack
+                                audioTracks = tracks
+                                    ?.filter { it.id >= 0 }
+                                    ?.map { TrackOption(it.id, it.name ?: "Faixa ${it.id}") }
+                                    .orEmpty()
+                                showAudioMenu = !showAudioMenu
+                                showSubtitleMenu = false
+                            },
+                            modifier = Modifier.size(44.dp).background(Color.White.copy(alpha = 0.14f), CircleShape),
+                        ) {
+                            Icon(Icons.Filled.Audiotrack, "Áudio", tint = Color.White, modifier = Modifier.size(22.dp))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        IconButton(
+                            onClick = {
+                                val tracks = holder.player.spuTracks
+                                currentSubtitleTrack = holder.player.spuTrack
+                                subtitleTracks = tracks
+                                    ?.filter { it.id >= 0 }
+                                    ?.map { TrackOption(it.id, it.name ?: "Legenda ${it.id}") }
+                                    .orEmpty()
+                                showSubtitleMenu = !showSubtitleMenu
+                                showAudioMenu = false
+                            },
+                            modifier = Modifier.size(44.dp).background(Color.White.copy(alpha = 0.14f), CircleShape),
+                        ) {
+                            Icon(Icons.Filled.Subtitles, "Legendas", tint = Color.White, modifier = Modifier.size(22.dp))
+                        }
+                    }
+
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.Black.copy(alpha = 0.45f))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            statsText,
+                            color = Color(0xFFFFA056),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                // Center play / -10 / +10
+                Row(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalArrangement = Arrangement.spacedBy(28.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = { seekToTimeMs(positionMs - 10_000L) },
+                        modifier = Modifier.size(54.dp).background(Color.White.copy(alpha = 0.16f), CircleShape),
+                    ) {
+                        Icon(Icons.Filled.Replay10, "Voltar 10s", tint = Color.White, modifier = Modifier.size(30.dp))
+                    }
+                    IconButton(
+                        onClick = {
+                            if (holder.player.isPlaying) {
+                                holder.player.pause()
+                                isPlaying = false
+                            } else {
+                                holder.player.play()
+                                isPlaying = true
+                            }
+                        },
+                        modifier = Modifier.size(70.dp).background(Color.White, CircleShape),
+                    ) {
+                        Icon(
+                            if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            "Play/Pause",
+                            tint = Color.Black,
+                            modifier = Modifier.size(40.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = { seekToTimeMs(positionMs + 10_000L) },
+                        modifier = Modifier.size(54.dp).background(Color.White.copy(alpha = 0.16f), CircleShape),
+                    ) {
+                        Icon(Icons.Filled.Forward10, "Avançar 10s", tint = Color.White, modifier = Modifier.size(30.dp))
+                    }
+                }
+
+                // Bottom seekbar + time + speed
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    val safeDuration = durationMs.coerceAtLeast(1L).toFloat()
+                    val displayMs = if (isDraggingSlider) sliderDragMs.toLong() else positionMs
+                    Slider(
+                        value = displayMs.toFloat().coerceIn(0f, safeDuration),
+                        valueRange = 0f..safeDuration,
+                        onValueChange = { v ->
+                            isDraggingSlider = true
+                            sliderDragMs = v
+                        },
+                        onValueChangeFinished = {
+                            val target = sliderDragMs.toLong()
+                            isDraggingSlider = false
+                            seekToTimeMs(target)
+                        },
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color(0xFFFFA056),
+                            activeTrackColor = Color(0xFFFFA056),
+                            inactiveTrackColor = Color.White.copy(alpha = 0.28f),
+                        ),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "${formatMillis(displayMs)} / ${formatMillis(durationMs)}",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.16f))
+                                .clickable {
+                                    speedIndex = (speedIndex + 1) % speeds.size
+                                    runCatching { holder.player.setRate(speeds[speedIndex]) }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(Icons.Filled.Speed, "Velocidade", tint = Color.White, modifier = Modifier.size(18.dp))
+                            Text("${speeds[speedIndex]}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Audio / Subtitle picker overlays
+        if (showAudioMenu) {
+            TrackPickerOverlay(
+                title = "Áudio",
+                tracks = audioTracks,
+                selectedId = currentAudioTrack,
+                includeOff = false,
+                emptyText = "Nenhuma faixa de áudio adicional.",
+                onSelect = { id ->
+                    runCatching { holder.player.setAudioTrack(id) }
+                    currentAudioTrack = id
+                    showAudioMenu = false
+                },
+                onDismiss = { showAudioMenu = false },
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+        if (showSubtitleMenu) {
+            TrackPickerOverlay(
+                title = "Legendas",
+                tracks = subtitleTracks,
+                selectedId = currentSubtitleTrack,
+                includeOff = true,
+                emptyText = "Nenhuma legenda embutida.",
+                onSelect = { id ->
+                    runCatching { holder.player.setSpuTrack(id) }
+                    currentSubtitleTrack = id
+                    showSubtitleMenu = false
+                },
+                onDismiss = { showSubtitleMenu = false },
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+        }
+    }
+}
+
+@Composable
+private fun TrackPickerOverlay(
+    title: String,
+    tracks: List<TrackOption>,
+    selectedId: Int,
+    includeOff: Boolean,
+    emptyText: String,
+    onSelect: (Int) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .padding(horizontal = 28.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF14151B).copy(alpha = 0.96f))
+            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
+            .padding(16.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Filled.Close, "Fechar", tint = Color.White.copy(alpha = 0.8f))
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Column(
+            modifier = Modifier.heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (includeOff) {
+                TrackPickerRow(
+                    label = "Desligado",
+                    selected = selectedId == -1,
+                    onClick = { onSelect(-1) },
+                )
+            }
+            if (tracks.isEmpty()) {
+                Text(
+                    emptyText,
+                    color = Color.White.copy(alpha = 0.62f),
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                )
+            } else {
+                tracks.forEach { tr ->
+                    TrackPickerRow(
+                        label = tr.name,
+                        selected = tr.id == selectedId,
+                        onClick = { onSelect(tr.id) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackPickerRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) Color(0xFFFFA056).copy(alpha = 0.18f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            color = if (selected) Color(0xFFFFA056) else Color.White,
+            fontSize = 15.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (selected) {
+            Icon(Icons.Filled.Check, null, tint = Color(0xFFFFA056), modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Unit) {
+    val embedUrl = "https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&playsinline=1&rel=0&modestbranding=1&fs=1"
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    setBackgroundColor(android.graphics.Color.BLACK)
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    webChromeClient = WebChromeClient()
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                            val host = request?.url?.host?.lowercase().orEmpty()
+                            return !(host.contains("youtube") || host.contains("googlevideo") || host.contains("ytimg"))
+                        }
+                    }
+                    loadUrl(embedUrl, mapOf("Referer" to "https://www.youtube-nocookie.com/"))
+                }
+            },
+            modifier = Modifier.fillMaxSize().statusBarsPadding().safeDrawingPadding(),
+            onRelease = { webView ->
+                webView.stopLoading()
+                webView.destroy()
+            },
+        )
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.80f),
+                        1f to Color.Transparent,
+                    )
+                )
+                .statusBarsPadding()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.size(48.dp).background(Color.White.copy(alpha = 0.18f), CircleShape),
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White, modifier = Modifier.size(26.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(
+                title,
+                color = Color.White,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
