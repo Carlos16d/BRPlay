@@ -281,8 +281,19 @@ public class TorrentEngine {
         }, "torrent-session-init").start();
     }
 
+    private volatile int requestedFileIdx = -1;
+    private volatile String requestedFileName = "";
+    private volatile String videoFilePath = "";
+
     public void start(final String source) {
+        start(source, -1, "");
+    }
+
+    public void start(final String source, final int fileIdx, final String fileNameHint) {
         stop();
+        requestedFileIdx = fileIdx;
+        requestedFileName = fileNameHint != null ? fileNameHint.trim() : "";
+        videoFilePath = "";
         active = true;
         metadataReady = false;
         metadataAlertReceived = false;
@@ -328,10 +339,15 @@ public class TorrentEngine {
             cleanOldFiles();
 
             log("Conectando aos trackers e DHT...");
+            String cleanSource = source;
+            int hashFrag = cleanSource.indexOf("#brplay_");
+            if (hashFrag >= 0) {
+                cleanSource = cleanSource.substring(0, hashFrag);
+            }
             error_code ec = new error_code();
-            add_torrent_params p = source.startsWith("magnet:")
-                    ? libtorrent.parse_magnet_uri(source, ec)
-                    : add_torrent_params.load_torrent_file(source, ec);
+            add_torrent_params p = cleanSource.startsWith("magnet:")
+                    ? libtorrent.parse_magnet_uri(cleanSource, ec)
+                    : add_torrent_params.load_torrent_file(cleanSource, ec);
 
             if (ec.value() != 0) {
                 listener.onError("Link ou arquivo torrent invalido: " + ec.message());
@@ -474,15 +490,44 @@ public class TorrentEngine {
     private void setupVideoFileAndBoundaries(TorrentInfo ti) {
         FileStorage fs = ti.files();
         int fileCount = fs.numFiles();
-        int bestIdx = 0;
+        int bestIdx = -1;
         long bestSize = -1L;
 
-        for (int i = 0; i < fileCount; i++) {
-            String path = fs.filePath(i);
-            long size = fs.fileSize(i);
-            if (path.toLowerCase().matches(".*\\.(mp4|mkv|avi|webm)$") && size > bestSize) {
-                bestSize = size;
-                bestIdx = i;
+        // 1. Exact file index from Torrentio/Stremio season pack
+        if (requestedFileIdx >= 0 && requestedFileIdx < fileCount) {
+            String p = fs.filePath(requestedFileIdx).toLowerCase(Locale.ROOT);
+            if (p.matches(".*\\.(mp4|mkv|avi|webm|mov|m4v)$")) {
+                bestIdx = requestedFileIdx;
+                bestSize = fs.fileSize(bestIdx);
+            }
+        }
+
+        // 2. Fallback: exact filename / basename match inside multi-file pack
+        if (bestIdx < 0 && !requestedFileName.isEmpty()) {
+            String wantedFull = requestedFileName.toLowerCase(Locale.ROOT).replace('\\', '/');
+            int slash = wantedFull.lastIndexOf('/');
+            String wantedBase = slash >= 0 ? wantedFull.substring(slash + 1) : wantedFull;
+            for (int i = 0; i < fileCount; i++) {
+                String path = fs.filePath(i).toLowerCase(Locale.ROOT).replace('\\', '/');
+                String name = fs.fileName(i).toLowerCase(Locale.ROOT);
+                if (path.endsWith(wantedFull) || name.equals(wantedBase)) {
+                    bestIdx = i;
+                    bestSize = fs.fileSize(i);
+                    break;
+                }
+            }
+        }
+
+        // 3. Default: largest video file in torrent
+        if (bestIdx < 0) {
+            bestIdx = 0;
+            for (int i = 0; i < fileCount; i++) {
+                String path = fs.filePath(i);
+                long size = fs.fileSize(i);
+                if (path.toLowerCase(Locale.ROOT).matches(".*\\.(mp4|mkv|avi|webm|mov|m4v)$") && size > bestSize) {
+                    bestSize = size;
+                    bestIdx = i;
+                }
             }
         }
 
@@ -494,6 +539,7 @@ public class TorrentEngine {
         activeFileOffset = offset;
         activeFileSize = bestSize > 0 ? bestSize : ti.totalSize();
         videoFileName = fs.fileName(bestIdx);
+        videoFilePath = fs.filePath(bestIdx);
         pieceLength = ti.pieceLength();
         numPieces = ti.numPieces();
         firstFilePiece = byteToPiece(0L);
@@ -627,6 +673,10 @@ public class TorrentEngine {
     }
 
     private File resolveVideoFile(TorrentInfo ti) {
+        if (videoFilePath != null && !videoFilePath.isEmpty()) {
+            File exactByPath = new File(saveDir, videoFilePath);
+            if (exactByPath.exists()) return exactByPath;
+        }
         String relPath = null;
         FileStorage fs = ti.files();
         for (int i = 0; i < fs.numFiles(); i++) {

@@ -180,8 +180,8 @@ class CatalogRepository(context: Context) {
                 cast = d.credits?.cast?.take(8)?.map { it.name } ?: emptyList(),
                 country = country,
                 resolution = "FHD",
-                isDubbed = true,
-                isSubtitled = true,
+                isDubbed = false,
+                isSubtitled = false,
                 section = section,
                 pageName = pageName,
             )
@@ -254,8 +254,8 @@ class CatalogRepository(context: Context) {
                     duration = ep.runtime?.let { "${it}m" }.orEmpty(),
                     coverUrl = Tmdb.still(ep.still_path).orEmpty(),
                     resolution = "FHD",
-                    isDubbed = true,
-                    isSubtitled = true,
+                    isDubbed = false,
+                    isSubtitled = false,
                 )
             }
         }.getOrDefault(emptyList())

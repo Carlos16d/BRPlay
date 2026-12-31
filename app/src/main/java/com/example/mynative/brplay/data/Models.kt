@@ -23,7 +23,7 @@ data class Episode(
     val season: Int = 1,
     val description: String = "",
     val resolution: String = "FHD",
-    val isDubbed: Boolean = true,
+    val isDubbed: Boolean = false,
     val isSubtitled: Boolean = false,
 )
 
@@ -53,7 +53,7 @@ data class Movie(
     val country: String = "",
     val resolution: String = "FHD",
     val isDubbed: Boolean = false,
-    val isSubtitled: Boolean = true,
+    val isSubtitled: Boolean = false,
     val isNew: Boolean = false,
     val hasNewEpisodes: Boolean = false,
     val dubbingAdded: Boolean = false,
@@ -239,7 +239,9 @@ fun detectFormatFromText(urlOrTitle: String): String {
 
 fun isPortugueseTag(lang: String): Boolean {
     val l = lang.lowercase()
-    return "portugu" in l || "pt-br" in l || "pt_br" in l || l == "pt" || "brasil" in l || "dublado" in l
+    return "🇧🇷" in lang || "🇵🇹" in lang ||
+        "portugu" in l || "pt-br" in l || "pt_br" in l || "pt-pt" in l ||
+        l == "pt" || "brasil" in l || "brazil" in l || "dublado" in l || "nacional" in l
 }
 
 fun prioritizePortuguese(langs: List<String>): List<String> =
@@ -248,36 +250,104 @@ fun prioritizePortuguese(langs: List<String>): List<String> =
         .distinctBy { it.lowercase() }
         .sortedBy { if (isPortugueseTag(it)) 0 else 1 }
 
+/**
+ * Exact country flag -> Portuguese display name mapping matching Stremio/Torrentio flags.
+ */
+private val FLAG_LANGUAGE_MAP = listOf(
+    "🇧🇷" to "🇧🇷 Português (BR)",
+    "🇵🇹" to "🇵🇹 Português",
+    "🇬🇧" to "🇬🇧 Inglês",
+    "🇺🇸" to "🇺🇸 Inglês",
+    "🇯🇵" to "🇯🇵 Japonês",
+    "🇪🇸" to "🇪🇸 Espanhol",
+    "🇲🇽" to "🇲🇽 Espanhol (Lat.)",
+    "🇫🇷" to "🇫🇷 Francês",
+    "🇮🇹" to "🇮🇹 Italiano",
+    "🇩🇪" to "🇩🇪 Alemão",
+    "🇷🇺" to "🇷🇺 Russo",
+    "🇨🇳" to "🇨🇳 Chinês",
+    "🇰🇷" to "🇰🇷 Coreano",
+    "🇵🇱" to "🇵🇱 Polonês",
+    "🇳🇱" to "🇳🇱 Holandês",
+    "🇨🇿" to "🇨🇿 Tcheco",
+    "🇭🇺" to "🇭🇺 Húngaro",
+    "🇷🇴" to "🇷🇴 Romeno",
+    "🇬🇷" to "🇬🇷 Grego",
+    "🇹🇷" to "🇹🇷 Turco",
+    "🇸🇦" to "🇸🇦 Árabe",
+    "🇮🇱" to "🇮🇱 Hebraico",
+    "🇻🇳" to "🇻🇳 Vietnamita",
+    "🇮🇩" to "🇮🇩 Indonésio",
+    "🇲🇾" to "🇲🇾 Malaio",
+    "🇹🇭" to "🇹🇭 Tailandês",
+    "🇸🇪" to "🇸🇪 Sueco",
+    "🇩🇰" to "🇩🇰 Dinamarquês",
+    "🇳🇴" to "🇳🇴 Norueguês",
+    "🇺🇦" to "🇺🇦 Ucraniano",
+    "🇮🇳" to "🇮🇳 Hindi",
+    "🇧🇬" to "🇧🇬 Búlgaro",
+    "🇷🇸" to "🇷🇸 Sérvio",
+    "🇭🇷" to "🇭🇷 Croata",
+)
+
+fun parseFlagLanguages(text: String): List<String> {
+    val found = mutableListOf<String>()
+    for ((flag, label) in FLAG_LANGUAGE_MAP) {
+        if (flag in text) found += label
+    }
+    return prioritizePortuguese(found)
+}
+
+/**
+ * Parses explicit audio and subtitle languages from release text/metadata.
+ * CRITICAL: NEVER maps generic "Dual Audio" or "Multi Audio" to Portuguese!
+ * Only genuine Portuguese markers (PT-BR, PT-PT, Português, Portuguese, Brasil,
+ * Dublado, Nacional, 🇧🇷, 🇵🇹) produce a Portuguese tag.
+ */
 fun detectLanguagesFromText(text: String): Pair<List<String>, List<String>> {
     val low = text.lowercase()
     val audio = mutableListOf<String>()
     val subs = mutableListOf<String>()
 
-    val hasPt = Regex("(?i)(pt[-_. ]?br|portugu[eê]s|brazil|brasil|🇧🇷|🇵🇹|dublado|\\bdub\\b|dual[ ._-]?[aá]udio|nacional)").containsMatchIn(text)
-    val hasDual = Regex("(?i)(dual[ ._-]?[aá]udio|multi[ ._-]?[aá]udio|\\bmulti\\b)").containsMatchIn(text)
+    val ptBrExplicit = Regex("(?i)(pt[-_. ]?br|brazil|brasil|🇧🇷|bludv|comando|micoleaodublado|nacional)").containsMatchIn(text)
+    val ptAnyExplicit = Regex("(?i)(pt[-_. ]?pt|portugu[eê]s|portuguese|\\bpor\\b|🇵🇹|dublado)").containsMatchIn(text)
     val hasEn = Regex("(?i)(\\beng\\b|english|ingl[eê]s|🇺🇸|🇬🇧)").containsMatchIn(text)
     val hasJp = Regex("(?i)(\\bjpn\\b|\\bjp\\b|japanese|japon[eê]s|🇯🇵)").containsMatchIn(text)
-    val hasEs = Regex("(?i)(\\bspa\\b|spanish|espanhol|latino|castellano|🇪🇸|🇲🇽)").containsMatchIn(text)
+    val hasEs = Regex("(?i)(\\bspa\\b|spanish|espanhol|castellano|🇪🇸)").containsMatchIn(text)
+    val hasLat = Regex("(?i)(\\blat\\b|latino|🇲🇽)").containsMatchIn(text)
     val hasFr = Regex("(?i)(\\bfre\\b|\\bfra\\b|french|franc[eê]s|🇫🇷)").containsMatchIn(text)
     val hasIt = Regex("(?i)(\\bita\\b|italian|italiano|🇮🇹)").containsMatchIn(text)
+    val hasDe = Regex("(?i)(\\bger\\b|\\bdeu\\b|german|alem[aã]o|🇩🇪)").containsMatchIn(text)
+    val hasRu = Regex("(?i)(\\brus\\b|russian|russo|🇷🇺)").containsMatchIn(text)
 
-    if (hasPt) audio += "Português (PT-BR)"
-    if (hasDual) audio += "Dual Áudio"
-    if (hasJp) audio += "Japonês"
-    if (hasEn) audio += "Inglês"
-    if (hasEs) audio += "Espanhol"
-    if (hasFr) audio += "Francês"
-    if (hasIt) audio += "Italiano"
+    // Note: if only subtitle mentions pt (e.g. "multisubs:eng fre por spa"), do NOT mark audio as PT!
+    val onlySubsMentionPor = Regex("(?i)multisubs?\\s*[:\\[]?[^\\]]*\\b(por|pt[-_. ]?br)\\b").containsMatchIn(text) &&
+        !Regex("(?i)(dublado|nacional|pt[-_. ]?br\\s*\\+|\\+\\s*pt[-_. ]?br|audio[ ._-]*(pt|por)|micoleaodublado|bludv|comando)").containsMatchIn(text)
 
-    val hasPtSub = Regex("(?i)(leg(endado|enda)?[ ._-]?(pt|br)?|sub[s]?[ ._-]?pt|pt[-_. ]?br[ ._-]?sub|🇧🇷|multi[ ._-]?sub)").containsMatchIn(text)
-    val hasMultiSub = Regex("(?i)(multi[ ._-]?sub|multisub|m[-_. ]?sub)").containsMatchIn(text)
-    if (hasPtSub) subs += "Português (PT-BR)"
-    if (hasMultiSub) subs += "Multi Legendas"
-    if (Regex("(?i)(eng[ ._-]?sub|english[ ._-]?sub|esub)").containsMatchIn(text) || ("eng" in low && "sub" in low)) {
-        subs += "Inglês"
+    if ((ptBrExplicit || ptAnyExplicit) && !onlySubsMentionPor) {
+        audio += if (ptBrExplicit) "🇧🇷 Português (BR)" else "🇵🇹 Português"
     }
-    if (Regex("(?i)(spa[ ._-]?sub|lat[ ._-]?sub|sub[ ._-]?es)").containsMatchIn(text)) {
-        subs += "Espanhol"
+    if (hasJp) audio += "🇯🇵 Japonês"
+    if (hasEn) audio += "🇬🇧 Inglês"
+    if (hasEs) audio += "🇪🇸 Espanhol"
+    if (hasLat) audio += "🇲🇽 Espanhol (Lat.)"
+    if (hasFr) audio += "🇫🇷 Francês"
+    if (hasIt) audio += "🇮🇹 Italiano"
+    if (hasDe) audio += "🇩🇪 Alemão"
+    if (hasRu) audio += "🇷🇺 Russo"
+
+    val hasPtSub = Regex("(?i)(leg(endado|enda)?[ ._-]*(pt|br)?|sub[s]?[ ._-]*(pt|por)|pt[-_. ]?br[ ._-]*sub|multisubs?\\s*[:\\[]?[^\\]]*\\b(por|pt[-_. ]?br)\\b)").containsMatchIn(text)
+    val hasMultiSub = Regex("(?i)(multi[ ._-]?subs?|multisub|m[-_. ]?sub)").containsMatchIn(text)
+    if (hasPtSub) subs += if (ptBrExplicit) "🇧🇷 Português (BR)" else "🇵🇹 Português"
+    if (hasMultiSub) subs += "Multi Legendas"
+    if (Regex("(?i)(eng[ ._-]?subs?|english[ ._-]?subs?|esub|multisubs?\\s*[:\\[]?[^\\]]*\\beng\\b)").containsMatchIn(text) || ("eng" in low && "sub" in low)) {
+        subs += "🇬🇧 Inglês"
+    }
+    if (Regex("(?i)(spa[ ._-]?subs?|lat[ ._-]?subs?|sub[ ._-]?es|multisubs?\\s*[:\\[]?[^\\]]*\\bspa\\b)").containsMatchIn(text)) {
+        subs += "🇪🇸 Espanhol"
+    }
+    if (Regex("(?i)(fre[ ._-]?subs?|fra[ ._-]?subs?|vostfr|multisubs?\\s*[:\\[]?[^\\]]*\\bfre\\b)").containsMatchIn(text)) {
+        subs += "🇫🇷 Francês"
     }
 
     return prioritizePortuguese(audio) to prioritizePortuguese(subs)
@@ -285,32 +355,31 @@ fun detectLanguagesFromText(text: String): Pair<List<String>, List<String>> {
 
 fun Movie.detectedAudioLanguages(): List<String> {
     val list = mutableListOf<String>()
-    if (isDubbed || dubbingAdded) list += "Português (PT-BR)"
     val sampleText = buildString {
-        append(country).append(' ')
         append(audioUrls.joinToString(" ")).append(' ')
         magnetUri?.let { append(it).append(' ') }
         append(videoUrls.joinToString(" "))
     }
-    list += detectLanguagesFromText(sampleText).first
+    val parsedFlags = parseFlagLanguages(sampleText)
+    val (parsedAudio, _) = detectLanguagesFromText(sampleText)
+    if (isDubbed || dubbingAdded) list += "🇧🇷 Português (BR)"
+    list += parsedAudio
+    if (list.isEmpty() && parsedFlags.isNotEmpty()) {
+        list += parsedFlags
+    }
     if (list.isEmpty()) {
-        val c = country.lowercase()
-        when {
-            "japan" in c || "jp" in c || genre.contains("anime", true) -> list += "Japonês"
-            "brazil" in c || "brasil" in c || "br" in c -> list += "Português (PT-BR)"
-            else -> list += "Original"
-        }
+        return emptyList()
     }
     return prioritizePortuguese(list)
 }
 
 fun Movie.detectedSubtitleLanguages(): List<String> {
     val list = mutableListOf<String>()
-    if (isSubtitled) list += "Português (PT-BR)"
     val sampleText = buildString {
         append(subtitleUrls.joinToString(" ")).append(' ')
         magnetUri?.let { append(it).append(' ') }
     }
+    if (isSubtitled) list += "🇧🇷 Português (BR)"
     list += detectLanguagesFromText(sampleText).second
     return prioritizePortuguese(list)
 }
@@ -324,14 +393,27 @@ data class TorrentResult(
     val magnetUri: String,
     val infoHash: String = "",
     val format: String = "MAGNET",
+    val fileName: String = "",
+    val fileIdx: Int? = null,
+    val indexer: String = "",
+    val allLanguages: List<String> = emptyList(),
     val audioLanguages: List<String> = emptyList(),
     val subtitleLanguages: List<String> = emptyList(),
+    val hasMultiAudio: Boolean = false,
+    val hasMultiSubs: Boolean = false,
+    val isDubbedTag: Boolean = false,
+    val hasExplicitAudioPt: Boolean = false,
+    val hasExplicitSubPt: Boolean = false,
     val isExactEpisodeMatch: Boolean = false,
     val isSeasonPack: Boolean = false,
 ) {
     val isDirectVideo: Boolean get() = format in setOf("MP4", "MKV", "M3U8", "WEBM", "AVI", "MOV")
     val hasPortuguese: Boolean
-        get() = audioLanguages.any(::isPortugueseTag) || subtitleLanguages.any(::isPortugueseTag)
+        get() = allLanguages.any(::isPortugueseTag) ||
+            audioLanguages.any(::isPortugueseTag) ||
+            subtitleLanguages.any(::isPortugueseTag) ||
+            hasExplicitAudioPt ||
+            hasExplicitSubPt
 }
 
 data class TmdbDetailedMeta(

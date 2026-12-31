@@ -768,7 +768,7 @@ private fun FeaturedBannerCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (feature.resolution.isNotBlank()) Badge(feature.resolution.uppercase(), palette.accent)
                     if (feature.year.isNotBlank()) Badge(feature.year, Color.White.copy(alpha = 0.24f))
-                    if (feature.isDubbed) Badge("DUB", Color(0xFFE67E22))
+                    if (feature.isDubbed) Badge("PT-BR", Color(0xFF30D158))
                     if (feature.isSubtitled) Badge("LEG", Color(0xFF8E44AD))
                 }
             }

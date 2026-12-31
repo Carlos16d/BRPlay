@@ -84,18 +84,34 @@ object TorrentSearch {
         "udp://tracker.dler.org:6969/announce",
     )
 
-    fun buildMagnet(infoHash: String, displayName: String): String {
+    fun buildMagnet(
+        infoHash: String,
+        displayName: String,
+        fileIdx: Int? = null,
+        fileName: String = "",
+    ): String {
         val cleanHash = infoHash.trim().lowercase()
         val encodedName = URLEncoder.encode(displayName.trim(), "UTF-8")
         val trackerParams = trackers.joinToString("&") {
             "tr=${URLEncoder.encode(it, "UTF-8")}"
         }
-        return "magnet:?xt=urn:btih:$cleanHash&dn=$encodedName&$trackerParams"
+        val base = "magnet:?xt=urn:btih:$cleanHash&dn=$encodedName&$trackerParams"
+        val fragParts = buildList {
+            if (fileIdx != null && fileIdx >= 0) add("brplay_fileIdx=$fileIdx")
+            if (fileName.isNotBlank()) add("brplay_file=${URLEncoder.encode(fileName.trim(), "UTF-8")}")
+        }
+        return if (fragParts.isEmpty()) base else "$base#${fragParts.joinToString("&")}"
+    }
+
+    private fun parseIndexer(text: String): String {
+        val match = Regex("⚙️\\s*([^\\n]+)").find(text)
+        return match?.groupValues?.getOrNull(1)?.trim().orEmpty()
     }
 
     private fun extractQuality(raw: String): String {
         val upper = raw.uppercase()
         return when {
+            "4320P" in upper || "8K" in upper -> "8K"
             "2160P" in upper || "4K" in upper || "UHD" in upper -> "4K"
             "1080P" in upper || "FHD" in upper -> "FHD"
             "720P" in upper || "HD" in upper -> "HD"
@@ -105,6 +121,7 @@ object TorrentSearch {
     }
 
     private fun qualityScore(q: String): Int = when (q.uppercase()) {
+        "8K" -> 5
         "4K" -> 4
         "FHD" -> 3
         "HD" -> 2
@@ -229,14 +246,51 @@ object TorrentSearch {
         formatOverride: String? = null,
         season: Int? = null,
         episode: Int? = null,
+        fileName: String = "",
+        fileIdx: Int? = null,
+        indexer: String = "",
+        langLine: String = "",
     ): TorrentResult {
-        val (audioLangs, subLangs) = detectLanguagesFromText(fullText)
-        val detectedFmt = formatOverride ?: detectFormatFromText("$magnetUri $rawTitle")
+        val flagLangs = parseFlagLanguages(if (langLine.isNotBlank()) langLine else fullText)
+        val (parsedAudio, parsedSubs) = detectLanguagesFromText(fullText)
+        val hasMultiAudio = Regex("(?i)(multi[ ._-]?audio|multi[ ._-]?dub)").containsMatchIn(fullText)
+        val hasMultiSubs = Regex("(?i)(multi[ ._-]?subs?|multisub|m[-_. ]?sub)").containsMatchIn(fullText)
+        val isDubbedTag = Regex("(?i)(\\bdubbed\\b|\\bdublado\\b)").containsMatchIn(fullText)
+
+        // Strict Portuguese audio detection (never inferred from generic Dual Audio!)
+        val onlySubsMentionPor = Regex("(?i)multisubs?\\s*[:\\[]?[^\\]]*\\b(por|pt[-_. ]?br)\\b").containsMatchIn(fullText) &&
+            !Regex("(?i)(dublado|nacional|pt[-_. ]?br\\s*\\+|\\+\\s*pt[-_. ]?br|audio[ ._-]*(pt|por)|micoleaodublado|bludv|comando)").containsMatchIn(fullText)
+        val isPtIndexer = indexer.equals("BluDV", true) ||
+            indexer.equals("Comando", true) ||
+            indexer.equals("MicoLeaoDublado", true) ||
+            indexer.equals("RedeCanais", true)
+        val hasPtFlag = flagLangs.any(::isPortugueseTag)
+        val hasExplicitAudioPt = isPtIndexer ||
+            (parsedAudio.any(::isPortugueseTag) && !onlySubsMentionPor) ||
+            (hasPtFlag && (isDubbedTag || hasMultiAudio) && !onlySubsMentionPor)
+        val hasExplicitSubPt = parsedSubs.any(::isPortugueseTag)
+
+        // Combine all real language flags (for Torrentio transparent Stremio display)
+        val combinedFlags = prioritizePortuguese(flagLangs + parsedAudio + parsedSubs)
+
+        val detectedFmt = formatOverride ?: detectFormatFromText("$magnetUri $fileName $rawTitle")
         val epMatch = if (season != null && episode != null) {
-            evaluateEpisodeMatch(rawTitle, season, episode)
+            // Check exact episode filename first when present (crucial for season packs!)
+            if (fileName.isNotBlank()) {
+                val fileEval = evaluateEpisodeMatch(fileName, season, episode)
+                val titleEval = evaluateEpisodeMatch(rawTitle, season, episode)
+                EpisodeMatch(
+                    isExact = fileEval.isExact || titleEval.isExact,
+                    isSeasonPack = titleEval.isSeasonPack,
+                    isWrongEpisode = fileEval.isWrongEpisode,
+                )
+            } else {
+                evaluateEpisodeMatch(rawTitle, season, episode)
+            }
         } else {
             EpisodeMatch(isExact = false, isSeasonPack = false, isWrongEpisode = false)
         }
+
         return TorrentResult(
             title = rawTitle.trim(),
             quality = extractQuality(fullText),
@@ -246,8 +300,17 @@ object TorrentSearch {
             magnetUri = magnetUri,
             infoHash = infoHash.lowercase(),
             format = detectedFmt,
-            audioLanguages = prioritizePortuguese(audioLangs),
-            subtitleLanguages = prioritizePortuguese(subLangs),
+            fileName = fileName.trim(),
+            fileIdx = fileIdx,
+            indexer = indexer.trim(),
+            allLanguages = combinedFlags,
+            audioLanguages = prioritizePortuguese(parsedAudio),
+            subtitleLanguages = prioritizePortuguese(parsedSubs),
+            hasMultiAudio = hasMultiAudio,
+            hasMultiSubs = hasMultiSubs,
+            isDubbedTag = isDubbedTag,
+            hasExplicitAudioPt = hasExplicitAudioPt,
+            hasExplicitSubPt = hasExplicitSubPt,
             isExactEpisodeMatch = epMatch.isExact,
             isSeasonPack = epMatch.isSeasonPack,
         )
@@ -272,9 +335,13 @@ object TorrentSearch {
 
         val collected = coroutineScope {
             val jobs = listOf(
-                // 1. Torrentio (exact episode endpoint for series!)
+                // 1A. Torrentio with language=portuguese (EXACT Stremio PT-BR / PT ordering + flags + fileIdx!)
                 async {
-                    searchTorrentio(cleanQuery, cleanImdb, isSeries, season, episode)
+                    searchTorrentio(cleanQuery, cleanImdb, isSeries, season, episode, prioritizePt = true)
+                },
+                // 1B. Torrentio default (broad high-seed coverage when browsing "Todos")
+                async {
+                    searchTorrentio(cleanQuery, cleanImdb, isSeries, season, episode, prioritizePt = false)
                 },
                 // 2. AnimeTosho (exact anime episode magnets, sizes, seeds)
                 async {
@@ -317,19 +384,19 @@ object TorrentSearch {
             jobs.awaitAll().flatten()
         }
 
-        // Strict episode filtering when searching a specific episode
+        // Strict episode filtering when searching a specific episode.
+        // Season packs WITH an exact Torrentio fileIdx / matching episode filename ARE kept
+        // (and TorrentEngine streams ONLY that exact episode file inside the pack!).
         val filteredByEpisode = if (hasTargetEpisode && season != null && episode != null) {
             collected.filter { r ->
-                val ev = evaluateEpisodeMatch(r.title, season, episode)
+                val targetName = r.fileName.ifBlank { r.title }
+                val ev = evaluateEpisodeMatch(targetName, season, episode)
+                val hasExactPackTarget = r.fileIdx != null && r.isExactEpisodeMatch
                 when {
-                    // Never keep a clearly wrong episode (e.g. E06 when asking for E05)
-                    ev.isWrongEpisode -> false
-                    // Hide full season packs unless the user explicitly asks for them
-                    ev.isSeasonPack && !includeSeasonPacks -> false
-                    // Torrentio exact endpoint streams are inherently scoped to S:E
-                    r.source.contains("Torrentio", ignoreCase = true) -> !ev.isSeasonPack || includeSeasonPacks
-                    // Otherwise allow exact match, or neutral entries without conflicting episode tags
-                    else -> ev.isExact || (!ev.isSeasonPack && !ev.isWrongEpisode)
+                    ev.isWrongEpisode && !hasExactPackTarget -> false
+                    r.isSeasonPack && !hasExactPackTarget && !includeSeasonPacks -> false
+                    r.source.contains("Torrentio", ignoreCase = true) -> !r.isSeasonPack || hasExactPackTarget || includeSeasonPacks
+                    else -> r.isExactEpisodeMatch || (!r.isSeasonPack && !ev.isWrongEpisode)
                 }
             }
         } else {
@@ -344,16 +411,18 @@ object TorrentSearch {
         }
 
         filteredByFormat
-            .distinctBy { it.infoHash.ifBlank { it.magnetUri } }
+            .distinctBy { r ->
+                if (r.infoHash.isNotBlank()) "${r.infoHash}:${r.fileIdx ?: -1}" else r.magnetUri
+            }
             .sortedWith(
-                compareByDescending<TorrentResult> { it.isExactEpisodeMatch }
-                    .thenByDescending { it.audioLanguages.any(::isPortugueseTag) }
-                    .thenByDescending { it.hasPortuguese }
+                compareByDescending<TorrentResult> { it.hasPortuguese }
+                    .thenByDescending { it.hasExplicitAudioPt }
+                    .thenByDescending { it.isExactEpisodeMatch }
                     .thenByDescending { !it.isSeasonPack }
                     .thenByDescending { qualityScore(it.quality) }
                     .thenByDescending { it.seeders }
             )
-            .take(50)
+            .take(60)
     }
 
     private fun searchTorrentio(
@@ -362,13 +431,15 @@ object TorrentSearch {
         isSeries: Boolean,
         season: Int?,
         episode: Int?,
+        prioritizePt: Boolean,
     ): List<TorrentResult> {
         if (!imdbId.startsWith("tt")) return emptyList()
+        val prefix = if (prioritizePt) "https://torrentio.strem.fun/language=portuguese" else "https://torrentio.strem.fun"
         val endpoint = when {
             isSeries && season != null && episode != null ->
-                "https://torrentio.strem.fun/stream/series/$imdbId:$season:$episode.json"
+                "$prefix/stream/series/$imdbId:$season:$episode.json"
             !isSeries ->
-                "https://torrentio.strem.fun/stream/movie/$imdbId.json"
+                "$prefix/stream/movie/$imdbId.json"
             else -> return emptyList()
         }
         return runCatching {
@@ -382,23 +453,53 @@ object TorrentSearch {
                 val parsed = json.decodeFromString(TorrentioResponse.serializer(), body)
                 parsed.streams.mapNotNull { st ->
                     if (st.infoHash.isBlank()) return@mapNotNull null
-                    val firstLine = st.title.lineSequence().firstOrNull().orEmpty().ifBlank { query }
+                    val lines = st.title.lines().map { it.trim() }.filter { it.isNotBlank() }
+                    val firstLine = lines.firstOrNull().orEmpty().ifBlank { query }
+                    // Find exact episode file line (line 2 when not stats/flags)
+                    val fileLine = lines.drop(1).firstOrNull { line ->
+                        !line.startsWith("👤") &&
+                            !line.startsWith("💾") &&
+                            !line.startsWith("⚙️") &&
+                            (Regex("(?i)\\.(mkv|mp4|avi|webm|mov|m4v)$").containsMatchIn(line) ||
+                                Regex("(?i)(s\\d{1,2}e\\d{1,3}|\\s-\\s*\\d{1,3}\\b)").containsMatchIn(line))
+                    }.orEmpty()
+                    // Last line that holds flags or Dubbed / Multi Audio / Multi Subs / Dual Audio
+                    val langLine = lines.lastOrNull { line ->
+                        line != firstLine &&
+                            !line.startsWith("👤") &&
+                            !line.startsWith("💾") &&
+                            (line.contains("Dubbed", true) ||
+                                line.contains("Dual Audio", true) ||
+                                line.contains("Multi Audio", true) ||
+                                line.contains("Multi Subs", true) ||
+                                Regex("[\\uD83C][\\uDDE6-\\uDDFF]").containsMatchIn(line))
+                    }.orEmpty()
+                    val indexer = parseIndexer(st.title)
                     val combined = "${st.name}\n${st.title}"
                     val sourceTag = st.name.lineSequence().firstOrNull()?.trim().orEmpty().ifBlank { "Torrentio" }
                     val res = buildEpisodeAwareResult(
                         rawTitle = firstLine,
                         sourceName = sourceTag,
-                        magnetUri = buildMagnet(st.infoHash, firstLine),
+                        magnetUri = buildMagnet(st.infoHash, fileLine.ifBlank { firstLine }, st.fileIdx, fileLine),
                         infoHash = st.infoHash,
                         size = parseSize(st.title),
                         seeders = parseSeeders(st.title),
                         fullText = combined,
                         season = season,
                         episode = episode,
+                        fileName = fileLine,
+                        fileIdx = st.fileIdx,
+                        indexer = indexer,
+                        langLine = langLine,
                     )
-                    // Torrentio's series endpoint targets this exact S:E specifically
-                    if (isSeries && season != null && episode != null && !res.isSeasonPack) {
-                        res.copy(isExactEpisodeMatch = true)
+                    // Torrentio's series endpoint targets this exact S:E specifically when fileIdx or fileLine is present
+                    if (isSeries && season != null && episode != null && (res.fileIdx != null || fileLine.isNotBlank())) {
+                        val fileEval = if (fileLine.isNotBlank()) evaluateEpisodeMatch(fileLine, season, episode) else null
+                        if (fileEval == null || !fileEval.isWrongEpisode) {
+                            res.copy(isExactEpisodeMatch = true)
+                        } else {
+                            res
+                        }
                     } else {
                         res
                     }

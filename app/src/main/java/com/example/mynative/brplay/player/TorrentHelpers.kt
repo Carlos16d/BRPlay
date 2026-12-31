@@ -35,8 +35,37 @@ object TorrentHelpers {
         return "$baseUrl/stream/stream.mkv?link=$encoded&index=$fileIndex&play"
     }
 
+    data class MagnetTarget(
+        val cleanSource: String,
+        val fileIdx: Int = -1,
+        val fileName: String = "",
+    )
+
+    fun parseMagnetTarget(rawSource: String): MagnetTarget {
+        val trimmed = rawSource.trim()
+        val markerIdx = trimmed.indexOf("#brplay_")
+        if (markerIdx < 0) return MagnetTarget(trimmed)
+        val clean = trimmed.substring(0, markerIdx)
+        val fragment = trimmed.substring(markerIdx + 1)
+        var fileIdx = -1
+        var fileName = ""
+        fragment.split('&').forEach { part ->
+            val eq = part.indexOf('=')
+            if (eq > 0) {
+                val k = part.substring(0, eq)
+                val v = runCatching { java.net.URLDecoder.decode(part.substring(eq + 1), "UTF-8") }.getOrDefault("")
+                when (k) {
+                    "brplay_fileIdx" -> fileIdx = v.toIntOrNull() ?: -1
+                    "brplay_file" -> fileName = v
+                }
+            }
+        }
+        return MagnetTarget(clean, fileIdx, fileName)
+    }
+
     fun openMagnetExternally(context: Context, magnetUri: String): Boolean = runCatching {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(magnetUri.trim())).apply {
+        val clean = parseMagnetTarget(magnetUri).cleanSource
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(clean)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)

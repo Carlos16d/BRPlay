@@ -2170,8 +2170,8 @@ private fun AdminMovieFormView(
             episode = epTarget?.number,
             onPickTorrent = { result ->
                 val idx = torrentEpisodeTargetIndex
-                val hasPtAudio = result.audioLanguages.any(::isPortugueseTag)
-                val hasPtSub = result.subtitleLanguages.any(::isPortugueseTag)
+                val hasPtAudio = result.hasExplicitAudioPt
+                val hasPtSub = result.hasExplicitSubPt || result.hasMultiSubs
                 if (idx != null && idx in episodes.indices) {
                     val cur = episodes[idx]
                     episodes = episodes.toMutableList().also { list ->
@@ -2179,15 +2179,15 @@ private fun AdminMovieFormView(
                             cur.copy(
                                 videoUrls = (listOf(result.magnetUri) + cur.videoUrls).distinct(),
                                 resolution = result.quality,
-                                isDubbed = cur.isDubbed || hasPtAudio,
-                                isSubtitled = cur.isSubtitled || hasPtSub,
+                                isDubbed = hasPtAudio,
+                                isSubtitled = hasPtSub,
                             )
                         } else {
                             cur.copy(
                                 magnetUri = result.magnetUri,
                                 resolution = result.quality,
-                                isDubbed = cur.isDubbed || hasPtAudio,
-                                isSubtitled = cur.isSubtitled || hasPtSub,
+                                isDubbed = hasPtAudio,
+                                isSubtitled = hasPtSub,
                             )
                         }
                     }
@@ -2199,9 +2199,9 @@ private fun AdminMovieFormView(
                         magnet = result.magnetUri
                     }
                     resolution = result.quality
-                    if (hasPtAudio) dubbed = true
-                    if (hasPtSub) subtitled = true
-                    onNotify("${result.format} preenchido (${result.quality} · ${result.source})!")
+                    dubbed = hasPtAudio
+                    subtitled = hasPtSub
+                    onNotify("${result.format} preenchido (${result.quality} · ${result.indexer.ifBlank { result.source }})!")
                 }
             },
             onDismiss = { showTorrentSearch = false },
@@ -2582,9 +2582,9 @@ private fun TorrentSearchSheet(
             )
             Text(
                 if (hasTargetEpisode) {
-                    "Buscando EXATAMENTE T$season E$episode em Torrentio, AnimeTosho, TPB e Archive.org (MP4/MKV)"
+                    "Português real (🇧🇷/🇵🇹) primeiro • Torrentio, AnimeTosho, TPB e Archive.org"
                 } else {
-                    "Torrentio, AnimeTosho, TPB, YTS e Archive.org (Magnet, Torrent, MP4, MKV, WebM)"
+                    "Português real (🇧🇷/🇵🇹) primeiro • Magnet, Torrent, MP4, MKV e WebM"
                 },
                 color = palette.textMid,
                 fontSize = 12.sp,
@@ -2605,7 +2605,7 @@ private fun TorrentSearchSheet(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 val filters = listOf(
                     "all" to "Todos",
-                    "pt" to "PT-BR / Dual",
+                    "pt" to "Português",
                     "torrent" to "Magnet / Torrent",
                     "direct" to "MP4 / MKV",
                 )
@@ -2672,7 +2672,7 @@ private fun TorrentSearchSheet(
                     modifier = Modifier.fillMaxWidth().height(360.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(results, key = { it.infoHash.ifBlank { it.magnetUri } }) { r ->
+                    items(results, key = { r -> if (r.infoHash.isNotBlank()) "${r.infoHash}:${r.fileIdx ?: -1}" else r.magnetUri }) { r ->
                         val hasPt = r.hasPortuguese
                         Column(
                             modifier = Modifier
@@ -2682,8 +2682,9 @@ private fun TorrentSearchSheet(
                                 .border(
                                     0.9.dp,
                                     when {
-                                        r.isExactEpisodeMatch && hasPt -> Color(0xFF30D158).copy(alpha = 0.65f)
-                                        r.isExactEpisodeMatch -> Color(0xFFFFA056).copy(alpha = 0.45f)
+                                        hasPt && r.isExactEpisodeMatch -> Color(0xFF30D158).copy(alpha = 0.72f)
+                                        hasPt -> Color(0xFF30D158).copy(alpha = 0.45f)
+                                        r.isExactEpisodeMatch -> Color(0xFFFFA056).copy(alpha = 0.40f)
                                         else -> palette.divider
                                     },
                                     RoundedCornerShape(14.dp),
@@ -2695,11 +2696,12 @@ private fun TorrentSearchSheet(
                                 .padding(horizontal = 13.dp, vertical = 11.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
+                            // Header row: source + quality + exact episode status + indexer
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                // Format badge
                                 val fmtColor = if (r.isDirectVideo) Color(0xFF64D2FF) else Color(0xFFFFA056)
                                 Box(
                                     Modifier
@@ -2709,14 +2711,16 @@ private fun TorrentSearchSheet(
                                 ) {
                                     Text(r.format, color = fmtColor, fontSize = 10.sp, fontWeight = FontWeight.Black)
                                 }
+                                Text(r.quality, color = palette.textHigh, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
                                 if (r.isExactEpisodeMatch && hasTargetEpisode) {
+                                    val epLabel = if (r.isSeasonPack && r.fileIdx != null) "T$season E$episode • Arq. Exato" else "T$season E$episode ✓"
                                     Box(
                                         Modifier
                                             .clip(RoundedCornerShape(5.dp))
                                             .background(Color(0xFF30D158).copy(alpha = 0.20f))
                                             .padding(horizontal = 6.dp, vertical = 2.dp),
                                     ) {
-                                        Text("T$season E$episode ✓", color = Color(0xFF30D158), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                                        Text(epLabel, color = Color(0xFF30D158), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                                     }
                                 } else if (r.isSeasonPack) {
                                     Box(
@@ -2728,46 +2732,94 @@ private fun TorrentSearchSheet(
                                         Text("PACOTE TEMP.", color = Color(0xFFFF6961), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                                     }
                                 }
-                                Text(r.quality, color = palette.textHigh, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                                if (r.size.isNotBlank()) Text(r.size, color = palette.textMid, fontSize = 11.sp)
-                                if (!r.isDirectVideo) {
-                                    Text("S:${r.seeders}", color = Color(0xFF30D158), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                }
-                                Text(r.source, color = palette.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    if (r.indexer.isNotBlank()) "⚙ ${r.indexer}" else r.source,
+                                    color = palette.accent,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
+
+                            // Release title (Stremio line 1)
                             Text(
                                 r.title,
                                 color = palette.textHigh,
-                                fontSize = 13.5.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
+                                lineHeight = 17.sp,
                             )
-                            if (r.audioLanguages.isNotEmpty() || r.subtitleLanguages.isNotEmpty()) {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    if (r.audioLanguages.isNotEmpty()) {
-                                        val isPtA = r.audioLanguages.any(::isPortugueseTag)
-                                        Text(
-                                            "Áudio: ${r.audioLanguages.joinToString(" • ")}",
-                                            color = if (isPtA) Color(0xFF30D158) else palette.textMid,
-                                            fontSize = 11.5.sp,
-                                            fontWeight = if (isPtA) FontWeight.Bold else FontWeight.Normal,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+
+                            // Exact episode filename (Stremio line 2!)
+                            if (r.fileName.isNotBlank() && r.fileName != r.title) {
+                                Text(
+                                    r.fileName,
+                                    color = palette.textMid,
+                                    fontSize = 11.5.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    lineHeight = 15.sp,
+                                )
+                            }
+
+                            // Stats row: seeds, size, Multi Audio / Multi Subs
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (!r.isDirectVideo) {
+                                    Text("👤 ${r.seeders}", color = Color(0xFF30D158), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                                if (r.size.isNotBlank()) {
+                                    Text("💾 ${r.size}", color = palette.textMid, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                if (r.hasMultiAudio) {
+                                    Text("Multi Áudio", color = Color(0xFF64D2FF), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                                if (r.hasMultiSubs) {
+                                    Text("Multi Leg.", color = Color(0xFFBF5AF2), fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            // Real flags & languages (Stremio line 4 — ZERO false PT-BR!)
+                            if (r.allLanguages.isNotEmpty()) {
+                                val shown = r.allLanguages.take(6).joinToString("  •  ")
+                                val extra = (r.allLanguages.size - 6).coerceAtLeast(0)
+                                Text(
+                                    text = if (extra > 0) "$shown  +$extra" else shown,
+                                    color = if (hasPt) Color(0xFF5CE67E) else palette.textMid,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (hasPt) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    lineHeight = 16.sp,
+                                )
+                                if (r.audioLanguages.isNotEmpty() || r.subtitleLanguages.isNotEmpty()) {
+                                    val detailParts = buildList {
+                                        if (r.audioLanguages.isNotEmpty()) add("Áudio: ${r.audioLanguages.take(3).joinToString(", ")}")
+                                        if (r.subtitleLanguages.isNotEmpty()) add("Leg.: ${r.subtitleLanguages.take(3).joinToString(", ")}")
                                     }
-                                    if (r.subtitleLanguages.isNotEmpty()) {
-                                        val isPtS = r.subtitleLanguages.any(::isPortugueseTag)
+                                    if (detailParts.isNotEmpty()) {
                                         Text(
-                                            "Legendas: ${r.subtitleLanguages.joinToString(" • ")}",
-                                            color = if (isPtS) Color(0xFF64D2FF) else palette.textMid,
-                                            fontSize = 11.5.sp,
-                                            fontWeight = if (isPtS) FontWeight.Bold else FontWeight.Normal,
+                                            detailParts.joinToString("  |  "),
+                                            color = palette.textLow,
+                                            fontSize = 10.5.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }
+                            } else {
+                                Text(
+                                    "Sem idiomas confirmados — verifique no player",
+                                    color = Color(0xFFFFA056).copy(alpha = 0.85f),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
                             }
                         }
                     }

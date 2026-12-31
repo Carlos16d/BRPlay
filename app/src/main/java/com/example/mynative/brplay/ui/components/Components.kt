@@ -259,13 +259,13 @@ fun DockBar(
                 .height(capsuleHeight),
             shape = CircleShape,
             cornerRadius = capsuleHeight / 2,
-            glassOpacity = glassOpacity.coerceAtLeast(38),
-            blurDp = 8.dp,
-            refractionDp = 24.dp,
+            glassOpacity = glassOpacity.coerceIn(10, 46),
+            blurDp = 2.2.dp,
+            refractionDp = 32.dp,
             backdrop = backdrop,
             contentAlignment = Alignment.Center,
         ) {
-            // Subtle inner dark/light tint veil to give authentic Apple Liquid Glass depth & contrast
+            // Ultra-sheer optical veil so posters refract vividly through the glass (CNDY1390 fidelity)
             Box(
                 modifier = Modifier
                     .matchParentSize()
@@ -273,13 +273,13 @@ fun DockBar(
                         Brush.verticalGradient(
                             if (palette.isLight) {
                                 listOf(
-                                    Color.White.copy(alpha = 0.44f),
-                                    Color(0xFFF2F4F9).copy(alpha = 0.56f),
+                                    Color.White.copy(alpha = 0.26f),
+                                    Color(0xFFF2F4F9).copy(alpha = 0.16f),
                                 )
                             } else {
                                 listOf(
-                                    Color(0xFF1F2128).copy(alpha = 0.52f),
-                                    Color(0xFF0E0F14).copy(alpha = 0.66f),
+                                    Color.White.copy(alpha = 0.09f),
+                                    Color(0xFF0E0F14).copy(alpha = 0.16f),
                                 )
                             }
                         )
@@ -752,10 +752,10 @@ fun MovieCard(movie: Movie, onClick: () -> Unit, modifier: Modifier = Modifier) 
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (movie.resolution.isNotBlank()) Badge(movie.resolution.uppercase(), Color(0xFF64D2FF))
-            when {
-                movie.isDubbed && movie.isSubtitled -> Badge("DUAL", Color(0xFFFFA056))
-                movie.isDubbed -> Badge("PT-BR", Color(0xFF30D158))
-                movie.isSubtitled -> Badge("LEG", Color(0xFFBF5AF2))
+            if (movie.isDubbed) {
+                Badge("PT-BR", Color(0xFF30D158))
+            } else if (movie.isSubtitled) {
+                Badge("LEG", Color(0xFFBF5AF2))
             }
         }
     }

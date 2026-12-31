@@ -163,14 +163,21 @@ fun DetailSheet(
     ) {
         val currentMovie = lastMovie ?: return@AnimatedVisibility
 
-        var activeTab by remember(currentMovie.id, currentMovie.title) { mutableStateOf(GlassModalTab.Episodes) }
+        val seasons = remember(currentMovie.episodes) {
+            currentMovie.episodes.map { it.season.coerceAtLeast(1) }.distinct().sorted()
+        }
+        val isSeries = currentMovie.mediaType.equals("tv", true) || currentMovie.episodes.isNotEmpty()
+        val availableTabs = remember(isSeries) {
+            if (isSeries) listOf(GlassModalTab.Episodes, GlassModalTab.About, GlassModalTab.Related)
+            else listOf(GlassModalTab.About, GlassModalTab.Related)
+        }
+        var activeTab by remember(currentMovie.id, currentMovie.title, isSeries) {
+            mutableStateOf(if (isSeries) GlassModalTab.Episodes else GlassModalTab.About)
+        }
         var inMyList by remember(currentMovie.id, currentMovie.title) { mutableStateOf(false) }
         var downloadedHint by remember(currentMovie.id, currentMovie.title) { mutableStateOf(false) }
         var reaction by remember(currentMovie.id, currentMovie.title) { mutableStateOf<String?>(null) }
 
-        val seasons = remember(currentMovie.episodes) {
-            currentMovie.episodes.map { it.season.coerceAtLeast(1) }.distinct().sorted()
-        }
         var selectedSeason by remember(currentMovie.id, seasons) {
             mutableIntStateOf(seasons.firstOrNull() ?: 1)
         }
@@ -362,7 +369,7 @@ fun DetailSheet(
                             Text(meta, color = fgMid, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                         }
 
-                        // Audio & Subtitle language strip (Português ALWAYS first!)
+                        // Audio & Subtitle language strip (honest — never lies PT-BR!)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -370,42 +377,73 @@ fun DetailSheet(
                                 .background(chipBg)
                                 .border(0.75.dp, chipBorder, RoundedCornerShape(14.dp))
                                 .padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Icon(Icons.Filled.GraphicEq, null, tint = Color(0xFF30D158), modifier = Modifier.size(14.dp))
-                                Text("Áudio:", color = fgMid, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                                Text(
-                                    audioLangs.joinToString(" • "),
-                                    color = if (audioLangs.any(::isPortugueseTag)) {
-                                        if (palette.isLight) Color(0xFF147D33) else Color(0xFF5CE67E)
-                                    } else fgHigh,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (subtitleLangs.isNotEmpty()) {
+                            if (audioLangs.isEmpty() && subtitleLangs.isEmpty()) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
-                                    Icon(Icons.Filled.ClosedCaption, null, tint = Color(0xFF64D2FF), modifier = Modifier.size(14.dp))
-                                    Text("Legendas:", color = fgMid, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                    Icon(Icons.Filled.GraphicEq, null, tint = fgMid, modifier = Modifier.size(14.dp))
                                     Text(
-                                        subtitleLangs.joinToString(" • "),
-                                        color = if (subtitleLangs.any(::isPortugueseTag)) {
-                                            if (palette.isLight) Color(0xFF0A66C2) else Color(0xFF7FD9FF)
-                                        } else fgHigh,
+                                        "Idiomas não informados — confira as faixas no player",
+                                        color = fgMid,
                                         fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.Medium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                }
+                            } else {
+                                if (audioLangs.isNotEmpty()) {
+                                    val hasPtA = audioLangs.any(::isPortugueseTag)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.GraphicEq,
+                                            null,
+                                            tint = if (hasPtA) Color(0xFF30D158) else fgMid,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text("Áudio:", color = fgMid, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            audioLangs.joinToString(" • "),
+                                            color = if (hasPtA) {
+                                                if (palette.isLight) Color(0xFF147D33) else Color(0xFF5CE67E)
+                                            } else fgHigh,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                if (subtitleLangs.isNotEmpty()) {
+                                    val hasPtS = subtitleLangs.any(::isPortugueseTag)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.ClosedCaption,
+                                            null,
+                                            tint = if (hasPtS) Color(0xFF64D2FF) else fgMid,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text("Legendas:", color = fgMid, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            subtitleLangs.joinToString(" • "),
+                                            color = if (hasPtS) {
+                                                if (palette.isLight) Color(0xFF0A66C2) else Color(0xFF7FD9FF)
+                                            } else fgHigh,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -461,11 +499,11 @@ fun DetailSheet(
                             }
                         }
 
-                        // Secondary reaction bar: Animated Like / Dislike + Trailer + Share + Download
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth(),
+                        // Secondary reaction bar: Clean balanced SINGLE row (ZERO ragged wrapping!)
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                         ) {
                             AnimatedReactionButton(
                                 filledIcon = Icons.Filled.ThumbUp,
@@ -487,7 +525,7 @@ fun DetailSheet(
                                 filledIcon = Icons.Filled.ThumbDown,
                                 outlinedIcon = Icons.Outlined.ThumbDown,
                                 label = "Não",
-                                activeLabel = "Não gostei",
+                                activeLabel = "Não",
                                 active = reaction == "dislike",
                                 activeColor = Color(0xFFFF453A),
                                 secondaryBurstColor = Color(0xFFFF9F0A),
@@ -500,25 +538,22 @@ fun DetailSheet(
                             )
 
                             if (currentMovie.trailerUrl.isNotBlank()) {
-                                Row(
+                                Box(
                                     modifier = Modifier
-                                        .height(42.dp)
+                                        .size(42.dp)
                                         .clip(CircleShape)
                                         .background(chipBg)
                                         .border(0.9.dp, chipBorder, CircleShape)
-                                        .clickable { onPlay(currentMovie.trailerUrl, "${currentMovie.title} — Trailer (${trailerSource.label})") }
-                                        .padding(horizontal = 13.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        .clickable { onPlay(currentMovie.trailerUrl, "${currentMovie.title} — Trailer (${trailerSource.label})") },
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(Icons.Filled.Videocam, null, tint = Color(0xFFFFA056), modifier = Modifier.size(17.dp))
-                                    Text("Trailer Full", color = fgHigh, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                    Icon(Icons.Filled.Videocam, "Trailer", tint = Color(0xFFFFA056), modifier = Modifier.size(20.dp))
                                 }
                             }
 
-                            Row(
+                            Box(
                                 modifier = Modifier
-                                    .height(42.dp)
+                                    .size(42.dp)
                                     .clip(CircleShape)
                                     .background(chipBg)
                                     .border(0.9.dp, chipBorder, CircleShape)
@@ -536,13 +571,10 @@ fun DetailSheet(
                                             putExtra(Intent.EXTRA_TEXT, shareText)
                                         }
                                         runCatching { context.startActivity(Intent.createChooser(intent, "Compartilhar")) }
-                                    }
-                                    .padding(horizontal = 13.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    },
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.Filled.Share, "Compartilhar", tint = fgHigh, modifier = Modifier.size(17.dp))
-                                Text("Enviar", color = fgHigh, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                Icon(Icons.Filled.Share, "Compartilhar", tint = fgHigh, modifier = Modifier.size(18.dp))
                             }
 
                             Box(
@@ -558,9 +590,9 @@ fun DetailSheet(
                             }
                         }
 
-                        // Underlined 3-tab selector
+                        // Underlined tab selector (hides Episodes for movies!)
                         Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                            GlassModalTab.entries.forEach { tab ->
+                            availableTabs.forEach { tab ->
                                 val selected = tab == activeTab
                                 Column(
                                     modifier = Modifier
@@ -820,7 +852,21 @@ private fun InlineTrailerHero(
 
     var muted by remember(trailerUrl) { mutableStateOf(true) }
     var paused by remember(trailerUrl) { mutableStateOf(false) }
+    var ytPlaying by remember(trailerUrl) { mutableStateOf(false) }
+    var ytFailed by remember(trailerUrl) { mutableStateOf(false) }
     var ytWebView by remember(trailerUrl) { mutableStateOf<WebView?>(null) }
+
+    val effectiveArt = remember(fallbackArt, youtubeId) {
+        fallbackArt.ifBlank {
+            youtubeId?.let { "https://img.youtube.com/vi/$it/hqdefault.jpg" }.orEmpty()
+        }
+    }
+
+    val ytAlpha by animateFloatAsState(
+        targetValue = if (ytPlaying && !ytFailed) 1f else 0f,
+        animationSpec = tween(350),
+        label = "ytFadeIn",
+    )
 
     val directExo = remember(trailerUrl, canAutoPlayDirect) {
         if (!canAutoPlayDirect) null else ExoPlayer.Builder(context).build().apply {
@@ -840,23 +886,18 @@ private fun InlineTrailerHero(
     }
     LaunchedEffect(ytWebView, muted, paused) {
         val wv = ytWebView ?: return@LaunchedEffect
-        val muteCmd = if (muted) "mute" else "unMute"
-        val playCmd = if (paused) "pauseVideo" else "playVideo"
-        wv.evaluateJavascript(
-            "try{var f=document.getElementById('yt');if(f&&f.contentWindow){f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"$muteCmd\",\"args\":[]}','*');f.contentWindow.postMessage('{\"event\":\"command\",\"func\":\"$playCmd\",\"args\":[]}','*');}}catch(e){}",
-            null,
-        )
+        wv.evaluateJavascript("window.brSetHeroState && window.brSetHeroState($paused, $muted);", null)
     }
 
     Box(
         modifier = modifier
-            .background(Color.Black)
+            .background(Color(0xFF0A0B0F))
             .clickable(enabled = trailerUrl.isBlank()) { onOpenMain() },
     ) {
-        // Base artwork (always rendered cleanly behind video while loading)
-        if (fallbackArt.isNotBlank()) {
+        // Base artwork (ALWAYS visible until video actually starts playing — ZERO black screen!)
+        if (effectiveArt.isNotBlank()) {
             AsyncImage(
-                model = fallbackArt,
+                model = effectiveArt,
                 contentDescription = movie.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -875,34 +916,82 @@ private fun InlineTrailerHero(
                 },
                 modifier = Modifier.fillMaxSize(),
             )
-        } else if (canAutoPlayYouTube && youtubeId != null) {
+        } else if (canAutoPlayYouTube && youtubeId != null && !ytFailed) {
             val html = remember(youtubeId) {
                 """
-                <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-                <style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000;}
-                iframe{position:absolute;top:-12%;left:-6%;width:112%;height:124%;border:0;pointer-events:none;}</style>
+                <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+                <style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;}
+                #player,iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;}</style>
                 </head><body>
-                <iframe id="yt" src="https://www.youtube-nocookie.com/embed/$youtubeId?autoplay=1&mute=1&controls=0&modestbranding=1&rel=0&showinfo=0&iv_load_policy=3&disablekb=1&fs=0&loop=1&playlist=$youtubeId&playsinline=1&enablejsapi=1"
-                allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>
-                </body></html>
+                <div id="player"></div>
+                <script>
+                var tag=document.createElement('script');tag.src='https://www.youtube.com/iframe_api';
+                document.head.appendChild(tag);
+                var player;
+                function onYouTubeIframeAPIReady(){
+                  player=new YT.Player('player',{
+                    videoId:'$youtubeId',
+                    host:'https://www.youtube-nocookie.com',
+                    playerVars:{autoplay:1,mute:1,controls:0,modestbranding:1,rel:0,iv_load_policy:3,disablekb:1,fs:0,loop:1,playlist:'$youtubeId',playsinline:1,enablejsapi:1,origin:'https://www.youtube-nocookie.com'},
+                    events:{
+                      onReady:function(e){try{e.target.mute();e.target.playVideo();}catch(_){}},
+                      onStateChange:function(e){
+                        if(e.data===1&&window.BRPlayHero&&window.BRPlayHero.onPlaying){window.BRPlayHero.onPlaying();}
+                      },
+                      onError:function(e){
+                        if(window.BRPlayHero&&window.BRPlayHero.onError){window.BRPlayHero.onError(String(e.data));}
+                      }
+                    }
+                  });
+                }
+                window.brSetHeroState=function(p,m){
+                  if(!player)return;
+                  try{if(m)player.mute();else player.unMute();}catch(_){}
+                  try{if(p)player.pauseVideo();else player.playVideo();}catch(_){}
+                };
+                </script></body></html>
                 """.trimIndent()
             }
             AndroidView(
                 factory = { ctx ->
                     WebView(ctx).apply {
+                        setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
                         setBackgroundColor(android.graphics.Color.TRANSPARENT)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
-                        webChromeClient = WebChromeClient()
+                        settings.userAgentString = settings.userAgentString + " Mobile"
+                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                        addJavascriptInterface(
+                            object {
+                                @android.webkit.JavascriptInterface
+                                fun onPlaying() {
+                                    post { ytPlaying = true }
+                                }
+                                @android.webkit.JavascriptInterface
+                                fun onError(code: String) {
+                                    post { ytFailed = true }
+                                }
+                            },
+                            "BRPlayHero",
+                        )
+                        webChromeClient = object : WebChromeClient() {
+                            override fun getDefaultVideoPoster(): android.graphics.Bitmap? =
+                                android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+                        }
                         webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
+                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                val u = request?.url?.toString().orEmpty()
+                                return !u.contains("youtube") && !u.contains("googlevideo") && !u.contains("ytimg")
+                            }
                         }
                         loadDataWithBaseURL("https://www.youtube-nocookie.com/", html, "text/html", "utf-8", null)
                         ytWebView = this
                     }
                 },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = ytAlpha },
                 onRelease = { webView ->
                     ytWebView = null
                     webView.stopLoading()
@@ -925,9 +1014,9 @@ private fun InlineTrailerHero(
                 )
         )
 
-        // Logo when NO inline trailer is playing
-        if (!canAutoPlayDirect && !canAutoPlayYouTube) {
-            if (movie.logoUrl.isNotBlank()) {
+        // Centered Play button when no inline video is playing yet or embed failed
+        if ((!canAutoPlayDirect && !canAutoPlayYouTube) || (canAutoPlayYouTube && (!ytPlaying || ytFailed))) {
+            if (!canAutoPlayDirect && !canAutoPlayYouTube && movie.logoUrl.isNotBlank()) {
                 AsyncImage(
                     model = movie.logoUrl,
                     contentDescription = movie.title,
@@ -941,15 +1030,21 @@ private fun InlineTrailerHero(
             }
             Box(
                 modifier = Modifier
-                    .size(58.dp)
+                    .size(56.dp)
                     .align(Alignment.Center)
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.56f))
                     .border(1.5.dp, Color.White.copy(alpha = 0.92f), CircleShape)
-                    .clickable { onOpenMain() },
+                    .clickable {
+                        if (canAutoPlayYouTube && trailerUrl.isNotBlank()) {
+                            onOpenFullscreen(trailerUrl, "${movie.title} — Trailer ($sourceLabel)")
+                        } else {
+                            onOpenMain()
+                        }
+                    },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.PlayArrow, "Assistir", tint = Color.White, modifier = Modifier.size(34.dp))
+                Icon(Icons.Filled.PlayArrow, "Assistir", tint = Color.White, modifier = Modifier.size(32.dp))
             }
         }
 

@@ -134,14 +134,14 @@ half4 main(float2 fragCoord) {
     float gLen = length(g);
     float2 n = gLen > 0.0001 ? (g / gLen) : float2(0.0, -1.0);
 
-    // Curved meniscus dome thickness profile (strong bending near rim, smooth magnifying center)
-    float bezel = clamp(min(uSize.x, uSize.y) * 0.44, 14.0, 44.0);
+    // Curved meniscus dome thickness profile (scales proportionally across 2x-4x screens)
+    float bezel = clamp(min(uSize.x, uSize.y) * 0.42, 18.0, 96.0);
     float t = clamp((d + bezel) / bezel, 0.0, 1.0);
     float dome = 1.0 - sqrt(max(0.0, 1.0 - t * t));
     float slope = dome * dome * (3.0 - 2.0 * dome);
 
     // Interior gentle convex magnification so underlying art bends optically like real glass
-    float2 lensMagnify = -p * 0.022 * (1.0 - slope);
+    float2 lensMagnify = -p * 0.036 * (1.0 - slope);
     float2 refractVec = -n * slope * uRefraction + lensMagnify;
     float2 dispVec = -n * slope * uDispersion;
 
@@ -156,22 +156,22 @@ half4 main(float2 fragCoord) {
 
     // Optical saturation boost matching iOS Liquid Glass vibrancy
     half luma = dot(rgb, half3(0.2126, 0.7152, 0.0722));
-    rgb = mix(half3(luma), rgb, half(1.32));
+    rgb = mix(half3(luma), rgb, half(1.42));
 
-    // Delicate theme glass tint (keeps posters vivid & crystal clear)
+    // Ultra-sheer glass tint (keeps posters vivid & crystal clear)
     rgb = mix(rgb, half3(uTint.rgb), half(uTint.a));
 
     // Razor-sharp Fresnel specular edge + curved inner glass sheen
-    float outerRim = smoothstep(-2.2, -0.3, d) * (1.0 - smoothstep(-0.3, 0.9, d));
-    float topLight = clamp(dot(n, normalize(float2(-0.38, -0.92))), 0.0, 1.0);
-    float botBounce = clamp(dot(n, normalize(float2(0.38, 0.92))), 0.0, 1.0);
-    float spec = outerRim * (0.18 + 0.88 * topLight + 0.42 * botBounce) * uHighlight;
+    float outerRim = smoothstep(-2.6, -0.35, d) * (1.0 - smoothstep(-0.35, 1.0, d));
+    float topLight = clamp(dot(n, normalize(float2(-0.35, -0.94))), 0.0, 1.0);
+    float botBounce = clamp(dot(n, normalize(float2(0.35, 0.94))), 0.0, 1.0);
+    float spec = outerRim * (0.24 + 0.96 * topLight + 0.50 * botBounce) * uHighlight;
 
     // Subtle caustic band just inside the upper glass meniscus
-    float innerSheen = smoothstep(-bezel * 0.8, -bezel * 0.14, d) * clamp(-n.y, 0.0, 1.0) * 0.095 * uHighlight;
+    float innerSheen = smoothstep(-bezel * 0.78, -bezel * 0.12, d) * clamp(-n.y, 0.0, 1.0) * 0.125 * uHighlight;
     // Delicate prismatic sparkle right along the bezel crest
-    float prismGlow = slope * outerRim * 0.08 * uHighlight;
-    rgb += half3(spec + innerSheen + prismGlow, spec + innerSheen, spec + innerSheen + prismGlow * 1.15);
+    float prismGlow = slope * outerRim * 0.13 * uHighlight;
+    rgb += half3(spec + innerSheen + prismGlow, spec + innerSheen, spec + innerSheen + prismGlow * 1.25);
 
     return half4(clamp(rgb, half3(0.0), half3(1.0)), half(1.0));
 }
@@ -283,9 +283,9 @@ fun LiquidBackdropSlice(
     val refractionPx = with(density) { refractionDp.toPx() } * (1.20f - ratio * 0.30f)
     val dispersionPx = with(density) { dispersionDp.toPx() } * (1.15f - ratio * 0.30f)
     val tintAlpha = if (palette.isLight) {
-        0.24f + ratio * 0.28f
+        0.14f + ratio * 0.18f
     } else {
-        0.04f + ratio * 0.16f
+        0.02f + ratio * 0.09f
     }
 
     Box(
