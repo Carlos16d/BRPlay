@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
@@ -99,10 +100,18 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.example.mynative.brplay.data.ResolvedYouTubeStream
+import com.example.mynative.brplay.data.WebStreamExtractor
+import com.example.mynative.brplay.data.YouTubeStreamResolver
 import com.example.mynative.brplay.data.detectMediaSource
 import com.example.mynative.brplay.data.looksLikeTorrent
 import kotlinx.coroutines.delay
@@ -146,7 +155,40 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+private const val EXTERNAL_AUDIO_TRACK_ID = -999
+
 private data class TrackOption(val id: Int, val name: String)
+
+private data class ExoTrackRef(
+    val id: Int,
+    val label: String,
+    val group: Tracks.Group,
+    val trackIndex: Int,
+)
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun buildHeaderDataSourceFactory(
+    rawUrl: String,
+    userAgentOverride: String? = null,
+    refererOverride: String? = null,
+): DefaultHttpDataSource.Factory {
+    val parsed = WebStreamExtractor.parseStreamWithHeaders(rawUrl)
+    val ref = refererOverride?.takeIf { it.isNotBlank() } ?: parsed.referer
+    val ua = userAgentOverride?.takeIf { it.isNotBlank() } ?: parsed.userAgent
+    val headers = buildMap<String, String> {
+        if (ref.isNotBlank()) put("Referer", ref)
+        if (parsed.origin.isNotBlank()) put("Origin", parsed.origin)
+        putAll(parsed.extraHeaders)
+    }
+    return DefaultHttpDataSource.Factory()
+        .setUserAgent(ua)
+        .setAllowCrossProtocolRedirects(true)
+        .setConnectTimeoutMs(12_000)
+        .setReadTimeoutMs(18_000)
+        .apply {
+            if (headers.isNotEmpty()) setDefaultRequestProperties(headers)
+        }
+}
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
@@ -212,47 +254,139 @@ fun PlayerScreen(
     }
 
     val hasExternalAudio = externalAudioUrl.isNotBlank()
-    val exo = remember(url, hasExternalAudio, cleanSubtitles) {
-        if (url.isBlank()) null else ExoPlayer.Builder(context).build().apply {
-            val subConfigs = cleanSubtitles.mapIndexed { idx, subUrl ->
-                val lowSub = subUrl.lowercase(Locale.US)
-                val mime = when {
-                    ".vtt" in lowSub -> MimeTypes.TEXT_VTT
-                    ".ass" in lowSub || ".ssa" in lowSub -> MimeTypes.TEXT_SSA
-                    else -> MimeTypes.APPLICATION_SUBRIP
-                }
-                MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUrl))
-                    .setMimeType(mime)
-                    .setLanguage("pt-BR")
-                    .setLabel(if (idx == 0) "PT-BR (Externa)" else "Legenda Externa ${idx + 1}")
-                    .setSelectionFlags(if (idx == 0) C.SELECTION_FLAG_DEFAULT else 0)
-                    .build()
-            }
-            val item = MediaItem.Builder()
-                .setUri(url)
-                .setSubtitleConfigurations(subConfigs)
+    val parsedVideo = remember(url) { WebStreamExtractor.parseStreamWithHeaders(url) }
+    var retryNonce by remember(url) { mutableIntStateOf(0) }
+    var playbackError by remember(url, retryNonce) { mutableStateOf<String?>(null) }
+    var useExternalAudio by remember(externalAudioUrl) { mutableStateOf(false) }
+
+    var showAudioMenu by remember { mutableStateOf(false) }
+    var showSubtitleMenu by remember { mutableStateOf(false) }
+    var nativeAudioRefs by remember(url, retryNonce) { mutableStateOf<List<ExoTrackRef>>(emptyList()) }
+    var nativeSubRefs by remember(url, retryNonce) { mutableStateOf<List<ExoTrackRef>>(emptyList()) }
+    var selectedNativeAudioId by remember(url, retryNonce) { mutableIntStateOf(-1) }
+    var selectedSubId by remember(url, retryNonce) { mutableIntStateOf(-1) }
+
+    val exo = remember(url, cleanSubtitles, retryNonce) {
+        if (parsedVideo.cleanUrl.isBlank()) null else {
+            val dataFactory = buildHeaderDataSourceFactory(url)
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(dataFactory))
                 .build()
-            setMediaItem(item)
-            repeatMode = Player.REPEAT_MODE_OFF
-            volume = if (hasExternalAudio) 0f else 1f
-            prepare()
-            playWhenReady = true
+                .apply {
+                    val subConfigs = cleanSubtitles.mapIndexed { idx, subUrl ->
+                        val lowSub = subUrl.lowercase(Locale.US)
+                        val mime = when {
+                            ".vtt" in lowSub -> MimeTypes.TEXT_VTT
+                            ".ass" in lowSub || ".ssa" in lowSub -> MimeTypes.TEXT_SSA
+                            else -> MimeTypes.APPLICATION_SUBRIP
+                        }
+                        MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUrl))
+                            .setMimeType(mime)
+                            .setLanguage("pt-BR")
+                            .setLabel(if (idx == 0) "PT-BR (Externa)" else "Legenda Externa ${idx + 1}")
+                            .setSelectionFlags(if (idx == 0) C.SELECTION_FLAG_DEFAULT else 0)
+                            .build()
+                    }
+                    val item = MediaItem.Builder()
+                        .setUri(parsedVideo.cleanUrl)
+                        .setSubtitleConfigurations(subConfigs)
+                        .build()
+                    setMediaItem(item)
+                    repeatMode = Player.REPEAT_MODE_OFF
+                    // NEVER mute native audio on open — external audio is an optional extra track!
+                    volume = 1f
+                    prepare()
+                    playWhenReady = true
+                }
         }
     }
     val audioExo = remember(externalAudioUrl) {
-        if (externalAudioUrl.isBlank()) null else ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(externalAudioUrl.trim()))
-            repeatMode = Player.REPEAT_MODE_OFF
-            volume = 1f
-            prepare()
-            playWhenReady = true
+        if (externalAudioUrl.isBlank()) null else {
+            val parsedAudio = WebStreamExtractor.parseStreamWithHeaders(externalAudioUrl)
+            val audioFactory = buildHeaderDataSourceFactory(externalAudioUrl)
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(audioFactory))
+                .build()
+                .apply {
+                    setMediaItem(MediaItem.fromUri(parsedAudio.cleanUrl))
+                    repeatMode = Player.REPEAT_MODE_OFF
+                    volume = 0f
+                    prepare()
+                    playWhenReady = false
+                }
         }
     }
+
     DisposableEffect(exo, audioExo) {
         val activity = context.findActivity()
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val mainListener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                val httpHint = if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ||
+                    error.message?.contains("403") == true
+                ) {
+                    "O servidor bloqueou o link (HTTP 403 / link expirado). Recapture no Admin ou use uma fonte torrent/MP4."
+                } else {
+                    "Não foi possível reproduzir este vídeo (${error.errorCodeName})."
+                }
+                playbackError = httpHint
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                val audios = mutableListOf<ExoTrackRef>()
+                val subs = mutableListOf<ExoTrackRef>()
+                var aId = 0
+                var sId = 0
+                var activeAudio = -1
+                var activeSub = -1
+                tracks.groups.forEach { group ->
+                    for (i in 0 until group.length) {
+                        if (!group.isTrackSupported(i)) continue
+                        val fmt = group.getTrackFormat(i)
+                        val label = buildString {
+                            if (!fmt.label.isNullOrBlank()) append(fmt.label)
+                            else if (!fmt.language.isNullOrBlank()) append(fmt.language!!.uppercase(Locale.US))
+                            else append(if (group.type == C.TRACK_TYPE_AUDIO) "Faixa ${aId + 1}" else "Legenda ${sId + 1}")
+                        }
+                        when (group.type) {
+                            C.TRACK_TYPE_AUDIO -> {
+                                val id = aId++
+                                if (group.isTrackSelected(i)) activeAudio = id
+                                audios += ExoTrackRef(id, label, group, i)
+                            }
+                            C.TRACK_TYPE_TEXT -> {
+                                val id = sId++
+                                if (group.isTrackSelected(i)) activeSub = id
+                                subs += ExoTrackRef(id, label, group, i)
+                            }
+                        }
+                    }
+                }
+                nativeAudioRefs = audios
+                nativeSubRefs = subs
+                if (activeAudio >= 0) selectedNativeAudioId = activeAudio
+                selectedSubId = activeSub
+            }
+        }
+        val extraAudioListener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                if (useExternalAudio) {
+                    useExternalAudio = false
+                    exo?.volume = 1f
+                    Toast.makeText(
+                        context,
+                        "Áudio externo indisponível — voltando ao áudio original.",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        }
+        exo?.addListener(mainListener)
+        audioExo?.addListener(extraAudioListener)
         onDispose {
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            exo?.removeListener(mainListener)
+            audioExo?.removeListener(extraAudioListener)
             exo?.release()
             audioExo?.release()
         }
@@ -269,24 +403,32 @@ fun PlayerScreen(
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var offsetMs by remember(externalAudioUrl, audioOffsetMs) { mutableLongStateOf(audioOffsetMs) }
 
-    LaunchedEffect(exo, audioExo, offsetMs) {
+    LaunchedEffect(exo, audioExo, offsetMs, useExternalAudio) {
         while (exo != null) {
             position = exo.currentPosition.coerceAtLeast(0L)
             duration = exo.duration.coerceAtLeast(1L)
             playing = exo.isPlaying
-            if (audioExo != null) {
-                audioExo.playWhenReady = exo.playWhenReady
+            if (useExternalAudio && audioExo != null) {
+                exo.volume = 0f
+                audioExo.volume = 1f
+                audioExo.playWhenReady = exo.playWhenReady && exo.isPlaying
                 val targetAudio = (position + offsetMs).coerceAtLeast(0L)
                 if (kotlin.math.abs(audioExo.currentPosition - targetAudio) > 420L) {
                     audioExo.seekTo(targetAudio)
+                }
+            } else {
+                exo.volume = 1f
+                if (audioExo != null) {
+                    audioExo.volume = 0f
+                    audioExo.playWhenReady = false
                 }
             }
             delay(350)
         }
     }
 
-    LaunchedEffect(controlsVisible, playing) {
-        if (controlsVisible && playing) {
+    LaunchedEffect(controlsVisible, playing, showAudioMenu, showSubtitleMenu) {
+        if (controlsVisible && playing && !showAudioMenu && !showSubtitleMenu) {
             delay(4000)
             controlsVisible = false
         }
@@ -296,9 +438,16 @@ fun PlayerScreen(
         Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(Unit) {
+            .pointerInput(showAudioMenu, showSubtitleMenu) {
                 detectTapGestures(
-                    onTap = { controlsVisible = !controlsVisible },
+                    onTap = {
+                        if (showAudioMenu || showSubtitleMenu) {
+                            showAudioMenu = false
+                            showSubtitleMenu = false
+                        } else {
+                            controlsVisible = !controlsVisible
+                        }
+                    },
                     onDoubleTap = {
                         fillMode = !fillMode
                         zoomScale = 1f
@@ -315,7 +464,7 @@ fun PlayerScreen(
                 }
             },
     ) {
-        if (exo != null) {
+        if (exo != null && playbackError == null) {
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
@@ -326,6 +475,7 @@ fun PlayerScreen(
                     }
                 },
                 update = { view ->
+                    if (view.player !== exo) view.player = exo
                     view.resizeMode = if (fillMode) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                 },
                 modifier = Modifier
@@ -375,6 +525,34 @@ fun PlayerScreen(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
+                        IconButton(
+                            onClick = {
+                                showAudioMenu = !showAudioMenu
+                                showSubtitleMenu = false
+                            },
+                            modifier = Modifier.size(42.dp).background(
+                                if (useExternalAudio) Color(0xFF30D158).copy(alpha = 0.28f) else Color.White.copy(alpha = 0.16f),
+                                CircleShape,
+                            ),
+                        ) {
+                            Icon(
+                                Icons.Filled.Audiotrack,
+                                "Áudio",
+                                tint = if (useExternalAudio) Color(0xFF5CE67E) else Color.White,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        IconButton(
+                            onClick = {
+                                showSubtitleMenu = !showSubtitleMenu
+                                showAudioMenu = false
+                            },
+                            modifier = Modifier.size(42.dp).background(Color.White.copy(alpha = 0.16f), CircleShape),
+                        ) {
+                            Icon(Icons.Filled.Subtitles, "Legendas", tint = Color.White, modifier = Modifier.size(21.dp))
+                        }
+                        Spacer(Modifier.width(6.dp))
                         // Zoom / Fill toggle pill
                         Row(
                             modifier = Modifier
@@ -411,7 +589,9 @@ fun PlayerScreen(
                             onClick = {
                                 val nextPos = (exo.currentPosition - 10_000L).coerceAtLeast(0L)
                                 exo.seekTo(nextPos)
-                                audioExo?.seekTo((nextPos + offsetMs).coerceAtLeast(0L))
+                                if (useExternalAudio) {
+                                    audioExo?.seekTo((nextPos + offsetMs).coerceAtLeast(0L))
+                                }
                             },
                             modifier = Modifier.size(56.dp).background(Color.White.copy(alpha = 0.16f), CircleShape),
                         ) {
@@ -422,7 +602,7 @@ fun PlayerScreen(
                                 val next = !playing
                                 playing = next
                                 exo.playWhenReady = next
-                                audioExo?.playWhenReady = next
+                                if (useExternalAudio) audioExo?.playWhenReady = next
                             },
                             modifier = Modifier.size(72.dp).background(Color.White, CircleShape),
                         ) {
@@ -437,7 +617,9 @@ fun PlayerScreen(
                             onClick = {
                                 val nextPos = (exo.currentPosition + 10_000L).coerceAtMost(duration)
                                 exo.seekTo(nextPos)
-                                audioExo?.seekTo((nextPos + offsetMs).coerceAtLeast(0L))
+                                if (useExternalAudio) {
+                                    audioExo?.seekTo((nextPos + offsetMs).coerceAtLeast(0L))
+                                }
                             },
                             modifier = Modifier.size(56.dp).background(Color.White.copy(alpha = 0.16f), CircleShape),
                         ) {
@@ -446,12 +628,12 @@ fun PlayerScreen(
                     }
 
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
-                        if (hasExternalAudio) {
+                        if (useExternalAudio && audioExo != null) {
                             ExternalAudioSyncBar(
                                 offsetMs = offsetMs,
                                 onAdjust = { delta ->
                                     offsetMs += delta
-                                    audioExo?.seekTo((exo.currentPosition + offsetMs).coerceAtLeast(0L))
+                                    audioExo.seekTo((exo.currentPosition + offsetMs).coerceAtLeast(0L))
                                 },
                                 modifier = Modifier.padding(bottom = 6.dp),
                             )
@@ -462,7 +644,9 @@ fun PlayerScreen(
                             onValueChange = { v ->
                                 val target = v.toLong()
                                 exo.seekTo(target)
-                                audioExo?.seekTo((target + offsetMs).coerceAtLeast(0L))
+                                if (useExternalAudio) {
+                                    audioExo?.seekTo((target + offsetMs).coerceAtLeast(0L))
+                                }
                             },
                             colors = SliderDefaults.colors(
                                 thumbColor = Color(0xFFFFA056),
@@ -501,6 +685,82 @@ fun PlayerScreen(
                     }
                 }
             }
+
+            if (showAudioMenu) {
+                val options = buildList {
+                    if (nativeAudioRefs.isEmpty()) {
+                        add(TrackOption(0, "Áudio Original (Padrão)"))
+                    } else {
+                        nativeAudioRefs.forEach { add(TrackOption(it.id, it.label)) }
+                    }
+                    if (hasExternalAudio) {
+                        add(TrackOption(EXTERNAL_AUDIO_TRACK_ID, "🇧🇷 Áudio Extra (PT-BR Externo)"))
+                    }
+                }
+                TrackPickerOverlay(
+                    title = "Áudio",
+                    tracks = options,
+                    selectedId = if (useExternalAudio) EXTERNAL_AUDIO_TRACK_ID else selectedNativeAudioId.coerceAtLeast(0),
+                    includeOff = false,
+                    emptyText = "Nenhuma faixa de áudio adicional.",
+                    onSelect = { id ->
+                        if (id == EXTERNAL_AUDIO_TRACK_ID && audioExo != null) {
+                            useExternalAudio = true
+                            exo.volume = 0f
+                            audioExo.volume = 1f
+                            audioExo.seekTo((exo.currentPosition + offsetMs).coerceAtLeast(0L))
+                            audioExo.playWhenReady = playing
+                        } else {
+                            useExternalAudio = false
+                            exo.volume = 1f
+                            audioExo?.volume = 0f
+                            audioExo?.playWhenReady = false
+                            val ref = nativeAudioRefs.firstOrNull { it.id == id }
+                            if (ref != null) {
+                                val params = exo.trackSelectionParameters.buildUpon()
+                                    .setOverrideForType(TrackSelectionOverride(ref.group.mediaTrackGroup, ref.trackIndex))
+                                    .build()
+                                exo.trackSelectionParameters = params
+                                selectedNativeAudioId = ref.id
+                            }
+                        }
+                        showAudioMenu = false
+                    },
+                    onDismiss = { showAudioMenu = false },
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+            if (showSubtitleMenu) {
+                TrackPickerOverlay(
+                    title = "Legendas",
+                    tracks = nativeSubRefs.map { TrackOption(it.id, it.label) },
+                    selectedId = selectedSubId,
+                    includeOff = true,
+                    emptyText = "Nenhuma legenda disponível.",
+                    onSelect = { id ->
+                        if (id == -1) {
+                            val params = exo.trackSelectionParameters.buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                                .build()
+                            exo.trackSelectionParameters = params
+                            selectedSubId = -1
+                        } else {
+                            val ref = nativeSubRefs.firstOrNull { it.id == id }
+                            if (ref != null) {
+                                val params = exo.trackSelectionParameters.buildUpon()
+                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                                    .setOverrideForType(TrackSelectionOverride(ref.group.mediaTrackGroup, ref.trackIndex))
+                                    .build()
+                                exo.trackSelectionParameters = params
+                                selectedSubId = ref.id
+                            }
+                        }
+                        showSubtitleMenu = false
+                    },
+                    onDismiss = { showSubtitleMenu = false },
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
         } else {
             Column(
                 Modifier.fillMaxSize().padding(28.dp),
@@ -510,13 +770,51 @@ fun PlayerScreen(
                 IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White, modifier = Modifier.size(28.dp))
                 }
-                Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(12.dp))
                 Text(
-                    "Nenhum stream direto disponível para este item.",
-                    color = Color.White.copy(alpha = 0.78f),
-                    fontSize = 15.sp,
+                    title,
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(12.dp),
+                )
+                Text(
+                    playbackError ?: "Nenhum stream direto disponível para este item.",
+                    color = Color.White.copy(alpha = 0.80f),
+                    fontSize = 14.5.sp,
                     textAlign = TextAlign.Center,
                 )
+                if (playbackError != null && parsedVideo.cleanUrl.startsWith("http", ignoreCase = true)) {
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = {
+                                playbackError = null
+                                retryNonce++
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                        ) {
+                            Icon(Icons.Filled.Refresh, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Tentar novamente", fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(parsedVideo.cleanUrl))
+                                    )
+                                }
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                        ) {
+                            Icon(Icons.Filled.OpenInNew, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Abrir no navegador", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             }
         }
     }
@@ -638,6 +936,7 @@ private fun WebSourcePlayer(url: String, title: String, onBack: () -> Unit) {
  * -> StreamServer (NanoHTTPD HTTP 206 Range on 127.0.0.1:8080)
  * -> LibVLC (HW decoding, low-latency prefetch, audio & subtitle track selection).
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun TorrentVlcPlayer(
     source: String,
@@ -681,14 +980,23 @@ private fun TorrentVlcPlayer(
     var zoomScale by remember(source) { mutableFloatStateOf(1f) }
     var fillMode by remember(source) { mutableStateOf(false) }
     val hasExternalAudio = externalAudioUrl.isNotBlank()
+    // ALWAYS keep native audio ON by default; user switches to extra PT-BR audio inside Audio menu!
+    var useExternalAudio by remember(externalAudioUrl) { mutableStateOf(false) }
     var offsetMs by remember(externalAudioUrl, initialAudioOffsetMs) { mutableLongStateOf(initialAudioOffsetMs) }
     val audioExo = remember(externalAudioUrl) {
-        if (externalAudioUrl.isBlank()) null else ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(externalAudioUrl))
-            repeatMode = Player.REPEAT_MODE_OFF
-            volume = 1f
-            prepare()
-            playWhenReady = false
+        if (externalAudioUrl.isBlank()) null else {
+            val parsedAudio = WebStreamExtractor.parseStreamWithHeaders(externalAudioUrl)
+            val audioFactory = buildHeaderDataSourceFactory(externalAudioUrl)
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(audioFactory))
+                .build()
+                .apply {
+                    setMediaItem(MediaItem.fromUri(parsedAudio.cleanUrl))
+                    repeatMode = Player.REPEAT_MODE_OFF
+                    volume = 0f
+                    prepare()
+                    playWhenReady = false
+                }
         }
     }
     DisposableEffect(audioExo) {
@@ -721,6 +1029,28 @@ private fun TorrentVlcPlayer(
         }
     }
 
+    DisposableEffect(audioExo, holder) {
+        val extraAudioListener = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                if (useExternalAudio) {
+                    useExternalAudio = false
+                    if (!holder.disposed) {
+                        runCatching { holder.player.volume = 100 }
+                    }
+                    mainHandler.post {
+                        Toast.makeText(
+                            context,
+                            "Áudio externo indisponível — voltando ao áudio original.",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+            }
+        }
+        audioExo?.addListener(extraAudioListener)
+        onDispose { audioExo?.removeListener(extraAudioListener) }
+    }
+
     fun playMediaFromMs(startMs: Long) {
         val server = holder.server ?: return
         if (holder.disposed) return
@@ -742,7 +1072,7 @@ private fun TorrentVlcPlayer(
             }
             holder.player.media = media
             media.release()
-            if (hasExternalAudio) holder.player.volume = 0
+            holder.player.volume = if (useExternalAudio) 0 else 100
             holder.player.play()
         }.onFailure { err ->
             mainHandler.post {
@@ -1025,8 +1355,9 @@ private fun TorrentVlcPlayer(
                 if (t >= 0L) positionMs = t
                 if (len > 0L) durationMs = len
                 isPlaying = holder.player.isPlaying
-                if (audioExo != null) {
+                if (useExternalAudio && audioExo != null) {
                     holder.player.volume = 0
+                    audioExo.volume = 1f
                     val shouldPlayAudio = isPlaying && !isBuffering
                     audioExo.playWhenReady = shouldPlayAudio
                     if (t >= 0L) {
@@ -1034,6 +1365,12 @@ private fun TorrentVlcPlayer(
                         if (kotlin.math.abs(audioExo.currentPosition - targetAudio) > 450L) {
                             audioExo.seekTo(targetAudio)
                         }
+                    }
+                } else {
+                    holder.player.volume = 100
+                    if (audioExo != null) {
+                        audioExo.volume = 0f
+                        audioExo.playWhenReady = false
                     }
                 }
             }
@@ -1306,17 +1643,30 @@ private fun TorrentVlcPlayer(
                         IconButton(
                             onClick = {
                                 val tracks = holder.player.audioTracks
-                                currentAudioTrack = holder.player.audioTrack
-                                audioTracks = tracks
+                                currentAudioTrack = if (useExternalAudio) EXTERNAL_AUDIO_TRACK_ID else holder.player.audioTrack
+                                val nativeList = tracks
                                     ?.filter { it.id >= 0 }
                                     ?.map { TrackOption(it.id, it.name ?: "Faixa ${it.id}") }
                                     .orEmpty()
+                                audioTracks = if (hasExternalAudio) {
+                                    nativeList + TrackOption(EXTERNAL_AUDIO_TRACK_ID, "🇧🇷 Áudio Extra (PT-BR Externo)")
+                                } else {
+                                    nativeList
+                                }
                                 showAudioMenu = !showAudioMenu
                                 showSubtitleMenu = false
                             },
-                            modifier = Modifier.size(44.dp).background(Color.White.copy(alpha = 0.14f), CircleShape),
+                            modifier = Modifier.size(44.dp).background(
+                                if (useExternalAudio) Color(0xFF30D158).copy(alpha = 0.28f) else Color.White.copy(alpha = 0.14f),
+                                CircleShape,
+                            ),
                         ) {
-                            Icon(Icons.Filled.Audiotrack, "Áudio", tint = Color.White, modifier = Modifier.size(22.dp))
+                            Icon(
+                                Icons.Filled.Audiotrack,
+                                "Áudio",
+                                tint = if (useExternalAudio) Color(0xFF5CE67E) else Color.White,
+                                modifier = Modifier.size(22.dp),
+                            )
                         }
                         Spacer(Modifier.width(8.dp))
                         IconButton(
@@ -1420,7 +1770,7 @@ private fun TorrentVlcPlayer(
 
                 // Bottom seekbar + time + speed + optional external audio sync
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    if (hasExternalAudio && audioExo != null) {
+                    if (useExternalAudio && audioExo != null) {
                         ExternalAudioSyncBar(
                             offsetMs = offsetMs,
                             onAdjust = { delta ->
@@ -1493,7 +1843,19 @@ private fun TorrentVlcPlayer(
                 includeOff = false,
                 emptyText = "Nenhuma faixa de áudio adicional.",
                 onSelect = { id ->
-                    runCatching { holder.player.setAudioTrack(id) }
+                    if (id == EXTERNAL_AUDIO_TRACK_ID && audioExo != null) {
+                        useExternalAudio = true
+                        holder.player.volume = 0
+                        audioExo.volume = 1f
+                        audioExo.seekTo((positionMs + offsetMs).coerceAtLeast(0L))
+                        audioExo.playWhenReady = isPlaying && !isBuffering
+                    } else {
+                        useExternalAudio = false
+                        holder.player.volume = 100
+                        audioExo?.volume = 0f
+                        audioExo?.playWhenReady = false
+                        runCatching { holder.player.setAudioTrack(id) }
+                    }
                     currentAudioTrack = id
                     showAudioMenu = false
                 },
@@ -1610,18 +1972,91 @@ private fun TrackPickerRow(label: String, selected: Boolean, onClick: () -> Unit
     }
 }
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Unit) {
     val context = LocalContext.current
     var paused by remember(videoId) { mutableStateOf(false) }
     var muted by remember(videoId) { mutableStateOf(false) }
     var isPlaying by remember(videoId) { mutableStateOf(false) }
-    var showLiveYtVideo by remember(videoId) { mutableStateOf(false) }
     var controlsVisible by remember(videoId) { mutableStateOf(true) }
     var embedError by remember(videoId) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(isPlaying, paused, embedError) {
-        if (isPlaying && !paused && embedError == null) {
+    // Resolve YouTube videoId to a DIRECT MP4/HLS stream so trailers run inside BRPlay's own ExoPlayer!
+    var resolvedYt by remember(videoId) { mutableStateOf<ResolvedYouTubeStream?>(null) }
+    var ytResolveDone by remember(videoId) { mutableStateOf(false) }
+    var directYtFailed by remember(videoId) { mutableStateOf(false) }
+
+    LaunchedEffect(videoId) {
+        ytResolveDone = false
+        directYtFailed = false
+        resolvedYt = YouTubeStreamResolver.resolve(videoId)
+        ytResolveDone = true
+    }
+
+    val useNativeExo = resolvedYt != null && !directYtFailed
+    val useYtWebFallback = ytResolveDone && (resolvedYt == null || directYtFailed)
+
+    val directExo = remember(resolvedYt, useNativeExo) {
+        val stream = resolvedYt
+        if (!useNativeExo || stream == null) null else {
+            val factory = buildHeaderDataSourceFactory(
+                rawUrl = stream.url,
+                userAgentOverride = stream.userAgent,
+                refererOverride = stream.referer,
+            )
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(factory))
+                .build()
+                .apply {
+                    setMediaItem(MediaItem.fromUri(stream.url))
+                    repeatMode = Player.REPEAT_MODE_OFF
+                    volume = if (muted) 0f else 1f
+                    addListener(object : Player.Listener {
+                        override fun onIsPlayingChanged(playing: Boolean) {
+                            isPlaying = playing
+                        }
+
+                        override fun onPlayerError(error: PlaybackException) {
+                            directYtFailed = true
+                        }
+                    })
+                    prepare()
+                    playWhenReady = !paused
+                }
+        }
+    }
+    DisposableEffect(directExo) {
+        val activity = context.findActivity()
+        activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            directExo?.release()
+        }
+    }
+    LaunchedEffect(directExo, muted, paused) {
+        directExo?.volume = if (muted) 0f else 1f
+        directExo?.playWhenReady = !paused
+    }
+
+    var position by remember(videoId) { mutableLongStateOf(0L) }
+    var duration by remember(videoId) { mutableLongStateOf(1L) }
+    var speedIndex by remember(videoId) { mutableIntStateOf(0) }
+    val speeds = listOf(1.0f, 1.25f, 1.5f, 2.0f)
+    var zoomScale by remember(videoId) { mutableFloatStateOf(1f) }
+
+    LaunchedEffect(directExo) {
+        while (directExo != null) {
+            position = directExo.currentPosition.coerceAtLeast(0L)
+            duration = directExo.duration.coerceAtLeast(1L)
+            isPlaying = directExo.isPlaying
+            delay(300)
+        }
+    }
+
+    var showLiveYtVideo by remember(videoId, directYtFailed) { mutableStateOf(false) }
+    LaunchedEffect(isPlaying, paused, embedError, useYtWebFallback) {
+        if (useYtWebFallback && isPlaying && !paused && embedError == null) {
             delay(950)
             showLiveYtVideo = true
         } else {
@@ -1640,12 +2075,43 @@ private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Uni
         Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { controlsVisible = !controlsVisible },
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { controlsVisible = !controlsVisible })
+            }
+            .pointerInput(Unit) {
+                detectTransformGestures { _, _, zoom, _ ->
+                    if (zoom != 1f) zoomScale = (zoomScale * zoom).coerceIn(1f, 2.5f)
+                }
+            },
     ) {
-        if (embedError != null) {
+        if (useNativeExo && directExo != null) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        player = directExo
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    }
+                },
+                update = { view ->
+                    if (view.player !== directExo) view.player = directExo
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = zoomScale
+                        scaleY = zoomScale
+                    },
+            )
+        } else if (!ytResolveDone) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(color = Color(0xFFFFA056), strokeWidth = 3.dp, modifier = Modifier.size(44.dp))
+                    Text("Extraindo vídeo direto do trailer...", color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp)
+                }
+            }
+        } else if (embedError != null) {
             Column(
                 modifier = Modifier.align(Alignment.Center).padding(28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1675,7 +2141,7 @@ private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Uni
                 }
             }
         } else {
-            // 1.38x clipped overscan pushes YouTube's title bar, share button, and logo outside screen
+            // Fallback WebView only when direct stream extraction fails
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1691,12 +2157,11 @@ private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Uni
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            scaleX = 1.38f
-                            scaleY = 1.38f
+                            scaleX = 1.44f
+                            scaleY = 1.44f
                         },
                 )
             }
-            // Opaque cover hides YouTube's unstarted play button, title bar & pause recommendations!
             AnimatedVisibility(
                 visible = !showLiveYtVideo,
                 enter = fadeIn(),
@@ -1718,14 +2183,6 @@ private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Uni
                     }
                 }
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { controlsVisible = !controlsVisible },
-            )
         }
 
         AnimatedVisibility(
@@ -1772,8 +2229,18 @@ private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Uni
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            Box(Modifier.size(7.dp).clip(CircleShape).background(Color(0xFFFF453A)))
-                            Text("Origem: YouTube (Player BRPlay)", color = Color.White.copy(alpha = 0.78f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Box(
+                                Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (useNativeExo) Color(0xFF30D158) else Color(0xFFFF453A))
+                            )
+                            Text(
+                                text = if (useNativeExo) "Origem: ${resolvedYt!!.sourceLabel}" else "Origem: YouTube (Player BRPlay)",
+                                color = Color.White.copy(alpha = 0.82f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
                     }
                     IconButton(
@@ -1789,19 +2256,87 @@ private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Uni
                     }
                 }
 
-                IconButton(
-                    onClick = { paused = !paused },
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(74.dp)
-                        .background(Color.White.copy(alpha = 0.92f), CircleShape),
+                Row(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalArrangement = Arrangement.spacedBy(26.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                        "Play/Pause",
-                        tint = Color.Black,
-                        modifier = Modifier.size(42.dp),
-                    )
+                    if (useNativeExo && directExo != null) {
+                        IconButton(
+                            onClick = { directExo.seekTo((directExo.currentPosition - 10_000L).coerceAtLeast(0L)) },
+                            modifier = Modifier.size(54.dp).background(Color.White.copy(alpha = 0.16f), CircleShape),
+                        ) {
+                            Icon(Icons.Filled.Replay10, "Voltar 10s", tint = Color.White, modifier = Modifier.size(30.dp))
+                        }
+                    }
+                    IconButton(
+                        onClick = { paused = !paused },
+                        modifier = Modifier
+                            .size(74.dp)
+                            .background(Color.White.copy(alpha = 0.92f), CircleShape),
+                    ) {
+                        Icon(
+                            if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                            "Play/Pause",
+                            tint = Color.Black,
+                            modifier = Modifier.size(42.dp),
+                        )
+                    }
+                    if (useNativeExo && directExo != null) {
+                        IconButton(
+                            onClick = { directExo.seekTo((directExo.currentPosition + 10_000L).coerceAtMost(duration)) },
+                            modifier = Modifier.size(54.dp).background(Color.White.copy(alpha = 0.16f), CircleShape),
+                        ) {
+                            Icon(Icons.Filled.Forward10, "Avançar 10s", tint = Color.White, modifier = Modifier.size(30.dp))
+                        }
+                    }
+                }
+
+                if (useNativeExo && directExo != null) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                    ) {
+                        Slider(
+                            value = position.toFloat().coerceIn(0f, duration.toFloat()),
+                            valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
+                            onValueChange = { v -> directExo.seekTo(v.toLong()) },
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color(0xFFFFA056),
+                                activeTrackColor = Color(0xFFFFA056),
+                                inactiveTrackColor = Color.White.copy(alpha = 0.30f),
+                            ),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "${formatMillis(position)} / ${formatMillis(duration)}",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.16f))
+                                    .clickable {
+                                        speedIndex = (speedIndex + 1) % speeds.size
+                                        directExo.setPlaybackSpeed(speeds[speedIndex])
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(Icons.Filled.Speed, "Velocidade", tint = Color.White, modifier = Modifier.size(18.dp))
+                                Text("${speeds[speedIndex]}x", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                 }
             }
         }

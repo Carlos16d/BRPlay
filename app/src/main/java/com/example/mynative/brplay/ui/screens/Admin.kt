@@ -3501,13 +3501,23 @@ private fun StreamSnifferSheet(
                                 .padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
+                            val displayUrl = stream.substringBefore("|referer=").substringBefore("|")
+                            val isExpiring = WebStreamExtractor.isExpiringGoogleVideo(displayUrl)
                             Text(
-                                "[${WebStreamExtractor.detectFormat(stream)}] $stream",
+                                "[${WebStreamExtractor.detectFormat(displayUrl)}] $displayUrl",
                                 color = palette.textHigh,
                                 fontSize = 11.sp,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (isExpiring) {
+                                Text(
+                                    "Link temporário Google Video (pode expirar). Referer anexado automaticamente; torrents/MP4/M3U8 são mais duradouros.",
+                                    color = Color(0xFFFFB340),
+                                    fontSize = 10.sp,
+                                    lineHeight = 13.sp,
+                                )
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     onClick = { onPickStream(stream, "video") },
@@ -3562,9 +3572,19 @@ private fun StreamSnifferSheet(
                                 ): WebResourceResponse? {
                                     val reqUrl = request?.url?.toString().orEmpty()
                                     if (WebStreamExtractor.isDirectVideoUrl(reqUrl)) {
+                                        val ref = request?.requestHeaders?.entries
+                                            ?.firstOrNull { it.key.equals("referer", ignoreCase = true) }
+                                            ?.value
+                                            .orEmpty()
+                                            .ifBlank { currentUrl }
+                                        val encoded = if (ref.isNotBlank() && !reqUrl.contains("|referer=", ignoreCase = true)) {
+                                            "$reqUrl|referer=$ref"
+                                        } else {
+                                            reqUrl
+                                        }
                                         post {
-                                            if (reqUrl !in capturedUrls) {
-                                                capturedUrls = (listOf(reqUrl) + capturedUrls).take(8)
+                                            if (capturedUrls.none { it.substringBefore("|") == reqUrl }) {
+                                                capturedUrls = (listOf(encoded) + capturedUrls).take(8)
                                             }
                                         }
                                     }
@@ -3574,15 +3594,28 @@ private fun StreamSnifferSheet(
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     super.onPageFinished(view, url)
                                     if (!url.isNullOrBlank()) currentUrl = url
+                                    val pageRef = url.orEmpty().ifBlank { currentUrl }
                                     // Also inspect DOM <video>/<source> elements directly
                                     view?.evaluateJavascript(
                                         """(function(){var out=[];document.querySelectorAll('video,source').forEach(function(el){if(el.src)out.push(el.src);});return JSON.stringify(out);})();"""
                                     ) { raw ->
                                         runCatching {
                                             val matches = Regex("""https?://[^"'\\\]]+""").findAll(raw.orEmpty())
-                                            val found = matches.map { it.value }.filter { WebStreamExtractor.isDirectVideoUrl(it) }.toList()
+                                            val found = matches.map { it.value }
+                                                .filter { WebStreamExtractor.isDirectVideoUrl(it) }
+                                                .map { rawSrc ->
+                                                    if (pageRef.isNotBlank() && !rawSrc.contains("|referer=", ignoreCase = true)) {
+                                                        "$rawSrc|referer=$pageRef"
+                                                    } else {
+                                                        rawSrc
+                                                    }
+                                                }
+                                                .toList()
                                             if (found.isNotEmpty()) {
-                                                post { capturedUrls = (found + capturedUrls).distinct().take(8) }
+                                                post {
+                                                    val merged = (found + capturedUrls).distinctBy { it.substringBefore("|") }.take(8)
+                                                    capturedUrls = merged
+                                                }
                                             }
                                         }
                                     }
@@ -3652,7 +3685,7 @@ private fun SubtitleSearchSheet(
                 fontWeight = FontWeight.ExtraBold,
             )
             Text(
-                "Fontes: OpenSubtitles v3, OpenSubtitles REST e YTS-Subs (PT-BR sempre no topo)",
+                "Fontes: SubtitleCat, OpenSubtitles.org, OpenSubtitles v3 e YTS-Subs (PT-BR sempre no topo)",
                 color = palette.textMid,
                 fontSize = 11.5.sp,
             )

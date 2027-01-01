@@ -65,7 +65,19 @@ object SubtitleSearch {
                 async {
                     searchOpenSubtitlesRest(cleanQuery, cleanImdb, season, episode)
                 },
-                // 3. YTS-Subs (PT-BR movie subtitles)
+                // 3. SubtitleCat.com (HUGE anime/cartoon/series database with direct instant .srt files!)
+                async {
+                    if (cleanQuery.isNotBlank()) {
+                        searchSubtitleCat(cleanQuery, season, episode)
+                    } else emptyList()
+                },
+                // 4. OpenSubtitles.org PB web search (matches opensubtitles.org/pb/search/...)
+                async {
+                    if (cleanQuery.isNotBlank()) {
+                        searchOpenSubtitlesOrgWeb(cleanQuery, season, episode)
+                    } else emptyList()
+                },
+                // 5. YTS-Subs (PT-BR movie subtitles)
                 async {
                     if (!isSeries && cleanImdb.startsWith("tt")) {
                         searchYtsSubs(cleanImdb)
@@ -229,6 +241,202 @@ object SubtitleSearch {
                 }.toList()
             }
         }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Searches subtitlecat.com (supports classic cartoons, anime, series, exact episode queries like
+     * "ben 10 classic season 01 episode 01") and extracts DIRECT instant `.srt` download links!
+     */
+    private fun searchSubtitleCat(
+        query: String,
+        season: Int?,
+        episode: Int?,
+    ): List<SubtitleResult> {
+        val searchQueries = buildList {
+            if (season != null && episode != null) {
+                val sPad = String.format(Locale.US, "%02d", season)
+                val ePad = String.format(Locale.US, "%02d", episode)
+                add("$query season $sPad episode $ePad")
+                add("$query S${sPad}E${ePad}")
+            }
+            add(query)
+        }.distinct()
+
+        val ua = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+        val out = mutableListOf<SubtitleResult>()
+        val seenPages = mutableSetOf<String>()
+
+        for (q in searchQueries) {
+            runCatching {
+                val enc = URLEncoder.encode(q, "UTF-8")
+                val req = Request.Builder()
+                    .url("https://www.subtitlecat.com/index.php?search=$enc")
+                    .header("User-Agent", ua)
+                    .header("Accept-Language", "pt-BR,pt;q=0.9,en;q=0.8")
+                    .build()
+                val html = client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use ""
+                    resp.body?.string().orEmpty()
+                }
+                val pageRegex = Regex("""href=["'](/subs/\d+/[^"']+\.html)["'][^>]*>([^<]*)</a>""", RegexOption.IGNORE_CASE)
+                val matches = pageRegex.findAll(html).take(4).toList()
+                for (m in matches) {
+                    val relPage = m.groupValues[1]
+                    val pageTitle = m.groupValues[2].trim().ifBlank { relPage.substringAfterLast('/').removeSuffix(".html") }
+                    if (!seenPages.add(relPage)) continue
+
+                    // Fetch individual subtitle page to locate exact direct `.srt` download links
+                    val pageUrl = "https://www.subtitlecat.com$relPage"
+                    val subHtml = runCatching {
+                        val pr = Request.Builder()
+                            .url(pageUrl)
+                            .header("User-Agent", ua)
+                            .header("Referer", "https://www.subtitlecat.com/")
+                            .build()
+                        client.newCall(pr).execute().use { prResp ->
+                            if (!prResp.isSuccessful) "" else prResp.body?.string().orEmpty()
+                        }
+                    }.getOrDefault("")
+                    if (subHtml.isBlank()) continue
+
+                    val srtRegex = Regex("""href=["'](/subs/[^"']+\.srt)["']""", RegexOption.IGNORE_CASE)
+                    val srtLinks = srtRegex.findAll(subHtml).map { it.groupValues[1] }.distinct().toList()
+
+                    // Prioritize Portuguese (-pt, -pt-br, -por, -pob) then original / eng / spa
+                    val pickedLinks = srtLinks.sortedBy { link ->
+                        val l = link.lowercase(Locale.US)
+                        when {
+                            "-pt-br.srt" in l || "-pob.srt" in l || "_pt_br" in l -> 0
+                            "-pt.srt" in l || "-por.srt" in l -> 1
+                            "-orig.srt" in l -> 2
+                            "-en.srt" in l || "-eng.srt" in l -> 3
+                            "-es.srt" in l || "-spa.srt" in l -> 4
+                            else -> 5
+                        }
+                    }.take(4)
+
+                    for (srtRel in pickedLinks) {
+                        val fullUrl = "https://www.subtitlecat.com$srtRel"
+                        val low = srtRel.lowercase(Locale.US)
+                        val code = when {
+                            "-pt-br" in low || "-pob" in low || "_pt_br" in low -> "pob"
+                            "-pt." in low || "-por" in low -> "por"
+                            "-es." in low || "-spa" in low -> "spa"
+                            "-en." in low || "-eng" in low -> "eng"
+                            "-orig" in low -> "orig"
+                            else -> low.substringAfterLast('-').removeSuffix(".srt").take(4)
+                        }
+                        val (langLabel, isPtBr, isPt) = mapLang(if (code == "orig") "eng" else code)
+                        val finalLabel = if (code == "orig") "Original" else langLabel
+                        out += SubtitleResult(
+                            id = "subcat:$fullUrl",
+                            label = "$pageTitle (${if (code == "orig") "Original" else finalLabel})",
+                            langCode = code,
+                            langLabel = finalLabel,
+                            url = fullUrl,
+                            source = "SubtitleCat",
+                            format = "SRT",
+                            isPortugueseBr = isPtBr,
+                            isPortuguese = isPt,
+                        )
+                    }
+                }
+            }
+            if (out.any { it.isPortuguese }) break
+        }
+        return out
+    }
+
+    /**
+     * Scrapes opensubtitles.org/pb/search/ (exact site URL format requested by user)
+     * returning direct dl.opensubtitles.org subtitle links!
+     */
+    private fun searchOpenSubtitlesOrgWeb(
+        query: String,
+        season: Int?,
+        episode: Int?,
+    ): List<SubtitleResult> {
+        val ua = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+        val cleanQ = if (season != null && episode != null) {
+            val sPad = String.format(Locale.US, "%02d", season)
+            val ePad = String.format(Locale.US, "%02d", episode)
+            "$query S${sPad}E${ePad}"
+        } else {
+            query
+        }
+        val slug = URLEncoder.encode(cleanQ.lowercase(Locale.US), "UTF-8").replace("+", "%20")
+        val urls = listOf(
+            "https://www.opensubtitles.org/pb/search/sublanguageid-pob,por/moviename-$slug",
+            "https://www.opensubtitles.org/pb/search/sublanguageid-all/moviename-$slug",
+        )
+        val out = mutableListOf<SubtitleResult>()
+        for (searchUrl in urls) {
+            runCatching {
+                val req = Request.Builder()
+                    .url(searchUrl)
+                    .header("User-Agent", ua)
+                    .header("Accept-Language", "pt-BR,pt;q=0.9,en;q=0.8")
+                    .build()
+                val html = client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) "" else resp.body?.string().orEmpty()
+                }
+                if (html.isBlank()) return@runCatching
+
+                val rowRegex = Regex(
+                    """/pb/subtitles/(\d+)/[^"']+["'][^>]*title=["']([^"']*)["']""",
+                    RegexOption.IGNORE_CASE,
+                )
+                val altRegex = Regex(
+                    """/pb/subtitleserve/sub/(\d+)""",
+                    RegexOption.IGNORE_CASE,
+                )
+                val ids = mutableSetOf<String>()
+                rowRegex.findAll(html).take(14).forEach { m ->
+                    val id = m.groupValues[1]
+                    val name = m.groupValues[2].trim().ifBlank { "$cleanQ — OpenSubtitles.org #$id" }
+                    if (ids.add(id)) {
+                        val isPtFilter = "sublanguageid-pob,por" in searchUrl
+                        val (langLabel, isPtBr, isPt) = if (isPtFilter) {
+                            Triple("🇧🇷 Português (BR)", true, true)
+                        } else {
+                            Triple("Multi / Web", false, false)
+                        }
+                        out += SubtitleResult(
+                            id = "osorg:$id",
+                            label = name,
+                            langCode = if (isPtFilter) "pob" else "all",
+                            langLabel = langLabel,
+                            url = "https://dl.opensubtitles.org/pb/download/sub/$id",
+                            source = "OpenSubtitles.org",
+                            format = "SRT",
+                            isPortugueseBr = isPtBr,
+                            isPortuguese = isPt,
+                        )
+                    }
+                }
+                if (ids.isEmpty()) {
+                    altRegex.findAll(html).take(12).forEach { m ->
+                        val id = m.groupValues[1]
+                        if (ids.add(id)) {
+                            val isPtFilter = "sublanguageid-pob,por" in searchUrl
+                            out += SubtitleResult(
+                                id = "osorg:$id",
+                                label = "$cleanQ — OpenSubtitles.org #$id",
+                                langCode = if (isPtFilter) "pob" else "all",
+                                langLabel = if (isPtFilter) "🇧🇷 Português (BR)" else "Multi / Web",
+                                url = "https://dl.opensubtitles.org/pb/download/sub/$id",
+                                source = "OpenSubtitles.org",
+                                format = "SRT",
+                                isPortugueseBr = isPtFilter,
+                                isPortuguese = isPtFilter,
+                            )
+                        }
+                    }
+                }
+            }
+            if (out.any { it.isPortuguese }) break
+        }
+        return out
     }
 
     private fun mapLang(code: String): Triple<String, Boolean, Boolean> {

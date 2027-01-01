@@ -101,15 +101,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.mynative.brplay.data.Episode
 import com.example.mynative.brplay.data.Movie
 import com.example.mynative.brplay.data.PlayRequest
+import com.example.mynative.brplay.data.ResolvedYouTubeStream
 import com.example.mynative.brplay.data.StreamPreloader
+import com.example.mynative.brplay.data.WebStreamExtractor
+import com.example.mynative.brplay.data.YouTubeStreamResolver
 import com.example.mynative.brplay.data.detectFormatFromText
 import com.example.mynative.brplay.data.detectLanguagesFromText
 import com.example.mynative.brplay.data.detectMediaSource
@@ -962,19 +968,78 @@ private fun InlineTrailerHero(
     var ytError by remember(trailerUrl) { mutableStateOf<String?>(null) }
     var retryTick by remember(trailerUrl) { mutableIntStateOf(0) }
 
+    // Resolve YouTube trailer to a DIRECT MP4/HLS stream so ExoPlayer plays with 0% YouTube UI!
+    var resolvedYt by remember(youtubeId, retryTick) { mutableStateOf<ResolvedYouTubeStream?>(null) }
+    var ytResolveDone by remember(youtubeId, retryTick) { mutableStateOf(false) }
+    var directYtFailed by remember(youtubeId, retryTick) { mutableStateOf(false) }
+
+    LaunchedEffect(youtubeId, retryTick) {
+        if (youtubeId == null) {
+            resolvedYt = null
+            ytResolveDone = true
+            directYtFailed = false
+            return@LaunchedEffect
+        }
+        ytResolveDone = false
+        directYtFailed = false
+        val found = YouTubeStreamResolver.resolve(youtubeId)
+        resolvedYt = found
+        ytResolveDone = true
+    }
+
     val effectiveArt = remember(fallbackArt, youtubeId) {
         fallbackArt.ifBlank {
             youtubeId?.let { "https://img.youtube.com/vi/$it/hqdefault.jpg" }.orEmpty()
         }
     }
 
-    val directExo = remember(trailerUrl, canAutoPlayDirect) {
-        if (!canAutoPlayDirect) null else ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(trailerUrl))
-            repeatMode = Player.REPEAT_MODE_ALL
-            volume = 1f
-            prepare()
-            playWhenReady = true
+    val directTargetUrl = when {
+        canAutoPlayDirect -> trailerUrl
+        resolvedYt != null && !directYtFailed -> resolvedYt!!.url
+        else -> ""
+    }
+    val useNativeExo = directTargetUrl.isNotBlank()
+    val useYtWebFallback = canAutoPlayYouTube && ytResolveDone && (resolvedYt == null || directYtFailed)
+
+    val directExo = remember(directTargetUrl, resolvedYt) {
+        if (directTargetUrl.isBlank()) null else {
+            val parsed = WebStreamExtractor.parseStreamWithHeaders(directTargetUrl)
+            val ua = if (!canAutoPlayDirect && resolvedYt != null) resolvedYt!!.userAgent else parsed.userAgent
+            val ref = if (!canAutoPlayDirect && resolvedYt != null) resolvedYt!!.referer else parsed.referer
+            val headers = buildMap<String, String> {
+                if (ref.isNotBlank()) put("Referer", ref)
+                if (parsed.origin.isNotBlank()) put("Origin", parsed.origin)
+                putAll(parsed.extraHeaders)
+            }
+            val dataSourceFactory = DefaultHttpDataSource.Factory()
+                .setUserAgent(ua)
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(10_000)
+                .setReadTimeoutMs(15_000)
+                .apply {
+                    if (headers.isNotEmpty()) setDefaultRequestProperties(headers)
+                }
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+                .build()
+                .apply {
+                    setMediaItem(MediaItem.fromUri(parsed.cleanUrl))
+                    repeatMode = Player.REPEAT_MODE_ALL
+                    volume = if (muted) 0f else 1f
+                    addListener(object : Player.Listener {
+                        override fun onIsPlayingChanged(playing: Boolean) {
+                            isPlaying = playing
+                        }
+
+                        override fun onPlayerError(error: PlaybackException) {
+                            if (!canAutoPlayDirect && resolvedYt != null) {
+                                directYtFailed = true
+                            }
+                        }
+                    })
+                    prepare()
+                    playWhenReady = !paused
+                }
         }
     }
     DisposableEffect(directExo) {
@@ -985,11 +1050,11 @@ private fun InlineTrailerHero(
         directExo?.playWhenReady = !paused
     }
 
-    // Delay revealing the YouTube layer until 950ms AFTER active PLAYING state fires so
+    // Delay revealing fallback YouTube WebView until 950ms AFTER active PLAYING state fires so
     // YouTube's initial title bar, channel avatar, share link, and watermark fade are NEVER visible!
-    var showLiveYtVideo by remember(trailerUrl) { mutableStateOf(false) }
-    LaunchedEffect(isPlaying, paused, ytError, canAutoPlayYouTube) {
-        if (canAutoPlayYouTube && isPlaying && !paused && ytError == null) {
+    var showLiveYtVideo by remember(trailerUrl, directYtFailed) { mutableStateOf(false) }
+    LaunchedEffect(isPlaying, paused, ytError, useYtWebFallback) {
+        if (useYtWebFallback && isPlaying && !paused && ytError == null) {
             delay(950)
             showLiveYtVideo = true
         } else {
@@ -1003,7 +1068,7 @@ private fun InlineTrailerHero(
             .background(Color(0xFF0A0B0F))
             .clickable(enabled = trailerUrl.isBlank()) { onOpenMain() },
     ) {
-        if (canAutoPlayDirect && directExo != null) {
+        if (useNativeExo && directExo != null) {
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
@@ -1013,11 +1078,14 @@ private fun InlineTrailerHero(
                         setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
                     }
                 },
+                update = { view ->
+                    if (view.player !== directExo) view.player = directExo
+                },
                 modifier = Modifier.fillMaxSize(),
             )
-        } else if (canAutoPlayYouTube && youtubeId != null && ytError == null) {
-            // 1.44x clipped overscan pushes YouTube's top title bar, channel icon, share icon,
-            // and bottom-right YouTube logo completely outside the hero viewport!
+        } else if (useYtWebFallback && youtubeId != null && ytError == null) {
+            // Last-resort fallback only if direct stream resolution was blocked:
+            // 1.44x clipped overscan pushes YouTube's chrome outside the viewport.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1042,11 +1110,10 @@ private fun InlineTrailerHero(
             }
         }
 
-        // Opaque crisp artwork cover stays ON TOP of YouTube whenever paused, loading, connecting,
-        // or errored — 100% eliminates YouTube's giant play button, title bar & recommendation cards!
+        // Opaque crisp artwork cover hides loading frames & fallback YouTube unstarted overlays
         val showArtCover = when {
-            canAutoPlayDirect -> false
-            canAutoPlayYouTube && ytError == null -> !showLiveYtVideo
+            useNativeExo -> !isPlaying
+            useYtWebFallback && ytError == null -> !showLiveYtVideo
             else -> true
         }
         AnimatedVisibility(
@@ -1065,7 +1132,7 @@ private fun InlineTrailerHero(
 
         // Transparent touch-blocking layer over active trailer so taps ONLY toggle BRPlay
         // play/pause and NEVER wake up YouTube's own controls or share buttons.
-        if (canAutoPlayDirect || (canAutoPlayYouTube && ytError == null)) {
+        if (useNativeExo || (useYtWebFallback && ytError == null)) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1253,7 +1320,10 @@ private fun InlineTrailerHero(
                         )
                 )
                 Text(
-                    text = "TRAILER • $sourceLabel",
+                    text = when {
+                        !canAutoPlayDirect && resolvedYt != null && !directYtFailed -> "TRAILER • ${resolvedYt!!.sourceLabel}"
+                        else -> "TRAILER • $sourceLabel"
+                    },
                     color = Color.White,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.ExtraBold,

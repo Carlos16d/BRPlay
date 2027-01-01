@@ -221,14 +221,14 @@ fun DockBar(
         label = "cndyPillLift",
     )
 
-    // Exact specs from liquid-glass-brplay-preview.html & BRPlay_LiquidGlass (3).html
+    // Exact CNDY1390 glass.min.js specs: innerBarHeight 56dp, barPadding 4dp -> outer 64dp
     val barHeight: Dp by animateDpAsState(
-        targetValue = if (compact) 58.dp else 72.dp,
+        targetValue = if (compact) 54.dp else 64.dp,
         animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
         label = "cndyBarHeight",
     )
     val barMaxWidth: Dp by animateDpAsState(
-        targetValue = if (compact) 300.dp else 360.dp,
+        targetValue = if (compact) 292.dp else 356.dp,
         animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
         label = "cndyBarWidth",
     )
@@ -244,41 +244,38 @@ fun DockBar(
     )
 
     val iconSize: Dp by animateDpAsState(
-        targetValue = if (compact) 22.dp else 25.dp,
+        targetValue = if (compact) 22.dp else 24.dp,
         animationSpec = spring(dampingRatio = 0.80f, stiffness = 400f),
         label = "cndyIconSize",
     )
 
-    // Exact HTML theme palette (single translucent veil — NEVER stacked over GlassSurface!):
-    val barTint = when (palette.mode) {
-        ThemeMode.MIDNIGHT -> Color(0xFF142242).copy(alpha = 0.34f)
-        ThemeMode.BLACK -> Color(0xFF1C1C20).copy(alpha = 0.38f)
-        ThemeMode.LIGHT -> Color.White.copy(alpha = 0.48f)
+    // Exact CNDY1390 single-layer tint (rgba(18,18,18, 0.264) dark / rgba(250,250,250, 0.264) light)
+    val glassBaseTint = when (palette.mode) {
+        ThemeMode.MIDNIGHT -> Color(0xFF0E1420)
+        ThemeMode.BLACK -> Color(0xFF121212)
+        ThemeMode.LIGHT -> Color(0xFFFAFAFA)
     }
-    val rimTopColor = when (palette.mode) {
-        ThemeMode.MIDNIGHT -> Color.White.copy(alpha = 0.62f)
-        ThemeMode.BLACK -> Color.White.copy(alpha = 0.52f)
-        ThemeMode.LIGHT -> Color.White.copy(alpha = 0.96f)
-    }
-    val rimBottomColor = when (palette.mode) {
-        ThemeMode.MIDNIGHT -> Color.White.copy(alpha = 0.24f)
-        ThemeMode.BLACK -> Color.White.copy(alpha = 0.18f)
-        ThemeMode.LIGHT -> Color.Black.copy(alpha = 0.10f)
-    }
+    val glassTintAlpha = if (palette.isLight) 0.28f else 0.26f
+    val rimColorTop = Color.White.copy(alpha = if (palette.isLight) 0.72f else 0.50f)
+    val rimColorMid = Color.White.copy(alpha = if (palette.isLight) 0.22f else 0.14f)
+    val rimColorBottom = Color.White.copy(alpha = if (palette.isLight) 0.42f else 0.28f)
+
     val activeColor = when (palette.mode) {
         ThemeMode.MIDNIGHT -> Color(0xFFFFA056)
         ThemeMode.BLACK -> Color.White
-        ThemeMode.LIGHT -> Color(0xFF15171C)
+        ThemeMode.LIGHT -> Color(0xFF141416)
     }
     val inactiveColor = when (palette.mode) {
-        ThemeMode.MIDNIGHT -> Color.White.copy(alpha = 0.78f)
-        ThemeMode.BLACK -> Color.White.copy(alpha = 0.68f)
-        ThemeMode.LIGHT -> Color(0xFF15171C).copy(alpha = 0.58f)
+        ThemeMode.MIDNIGHT -> Color.White.copy(alpha = 0.80f)
+        ThemeMode.BLACK -> Color.White.copy(alpha = 0.70f)
+        ThemeMode.LIGHT -> Color(0xFF141416).copy(alpha = 0.58f)
     }
-    val selectedPillBg = when (palette.mode) {
-        ThemeMode.MIDNIGHT -> Color.White.copy(alpha = 0.18f + lift * 0.08f)
-        ThemeMode.BLACK -> Color.White.copy(alpha = 0.20f + lift * 0.08f)
-        ThemeMode.LIGHT -> Color(0xFF191E28).copy(alpha = 0.12f + lift * 0.05f)
+    // CNDY1390 pill: subtle 0.10f tint at rest -> turns crystal-clear 0.03f refracting glass lens on drag!
+    val pillTintAlpha = (0.10f * (1f - lift)) + (0.03f * lift)
+    val selectedPillBg = if (palette.isLight) {
+        Color.Black.copy(alpha = pillTintAlpha)
+    } else {
+        Color.White.copy(alpha = pillTintAlpha)
     }
 
     // Velocity-proportional droplet squash & stretch
@@ -287,8 +284,8 @@ fun DockBar(
     val stretchX = (moveAbs * 0.18f).coerceIn(0f, 0.18f)
     val squashY = (moveAbs * 0.07f).coerceIn(0f, 0.07f)
     val normalizedPos = ((animatedPos / (allTabs.size - 1).coerceAtLeast(1)) - 0.5f) * 2f
-    val barShiftX = (normalizedPos * 4f * lift).dp
-    val barScaleBoost = 1f + lift * 0.022f
+    val barShiftX = (normalizedPos * 3.5f * lift).dp
+    val barScaleBoost = 1f + lift * 0.018f
 
     Box(
         modifier = modifier
@@ -302,7 +299,7 @@ fun DockBar(
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth(if (compact) 0.78f else 0.92f)
+                .fillMaxWidth(if (compact) 0.76f else 0.90f)
                 .widthIn(max = barMaxWidth)
                 .height(barHeight)
                 .offset(x = barShiftX)
@@ -312,14 +309,14 @@ fun DockBar(
                     clip = false
                 }
                 .shadow(
-                    elevation = if (palette.isLight) 16.dp else 28.dp,
+                    elevation = if (palette.isLight) 14.dp else 22.dp,
                     shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.16f else 0.42f),
-                    spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.22f else 0.65f),
+                    ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.10f else 0.34f),
+                    spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.16f else 0.48f),
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            // Layer 1: Single crystal-clear AGSL Liquid Glass refraction slice (NO double opacity!)
+            // Layer 1: Single pure CNDY1390 optical glass surface (NO double opaque barTint stack!)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -331,49 +328,40 @@ fun DockBar(
                         shape = CircleShape,
                         cornerRadius = barHeight / 2,
                         glassOpacity = glassOpacity.coerceIn(10, 42),
-                        blurDp = 9.dp,
-                        refractionDp = 26.dp,
-                        dispersionDp = 4.6.dp,
-                        highlight = 0.94f,
+                        blurDp = 5.5.dp,
+                        refractionDp = 24.dp,
+                        dispersionDp = 3.8.dp,
+                        highlight = 0.50f,
+                        tintOverride = glassBaseTint,
+                        tintAlphaOverride = glassTintAlpha,
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(
-                                if (palette.isLight) Color.White.copy(alpha = 0.72f)
-                                else Color(0xFF181A22).copy(alpha = 0.74f)
-                            )
+                            .background(glassBaseTint.copy(alpha = if (palette.isLight) 0.72f else 0.64f)),
                     )
                 }
+                // Crisp 0.55dp 45° specular glass highlight rim matching CNDY1390 highlight.width = 0.5
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .background(barTint)
-                        .background(
-                            Brush.verticalGradient(
-                                0.0f to Color.White.copy(alpha = if (palette.isLight) 0.42f else 0.18f),
-                                0.35f to Color.Transparent,
-                                0.85f to Color.Transparent,
-                                1.0f to Color.White.copy(alpha = if (palette.isLight) 0.12f else 0.08f),
-                            )
-                        )
                         .border(
-                            width = 1.dp,
-                            brush = Brush.verticalGradient(
-                                listOf(rimTopColor, rimBottomColor.copy(alpha = 0.26f), rimBottomColor)
+                            width = 0.55.dp,
+                            brush = Brush.linearGradient(
+                                colors = listOf(rimColorTop, rimColorMid, rimColorBottom),
                             ),
                             shape = CircleShape,
                         ),
                 )
             }
 
-            // Layer 2: Unclipped interactive track so the active pill glides & swells cleanly
+            // Layer 2: Unclipped interactive track (barPadding = 4.dp)
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(6.dp)
+                    .padding(4.dp)
                     .graphicsLayer { clip = false }
                     .pointerInput(allTabs) {
                         detectHorizontalDragGestures(
@@ -397,10 +385,10 @@ fun DockBar(
                     },
             ) {
                 val cellWidth = maxWidth / allTabs.size
-                val lensScaleX = 1f + lift * 0.10f + stretchX
-                val lensScaleY = 1f + lift * 0.22f - squashY
+                val lensScaleX = 1f + lift * 0.14f + stretchX
+                val lensScaleY = 1f + lift * 0.28f - squashY
 
-                // Translucent inner active pill matching BRPlay_LiquidGlass (3).html
+                // CNDY1390 active pill: subtle capsule at rest -> crystal-clear refracting droplet on drag!
                 Box(
                     modifier = Modifier
                         .offset(x = cellWidth * animatedPos)
@@ -411,35 +399,39 @@ fun DockBar(
                             scaleY = lensScaleY
                             clip = false
                         }
-                        .clip(CircleShape)
-                        .background(selectedPillBg)
-                        .border(
-                            width = (0.75f + lift * 0.35f).dp,
-                            brush = Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = if (palette.isLight) 0.72f else 0.42f + lift * 0.22f),
-                                    Color.White.copy(alpha = 0.08f),
-                                    Color.White.copy(alpha = if (palette.isLight) 0.32f else 0.18f),
-                                )
-                            ),
-                            shape = CircleShape,
-                        ),
+                        .clip(CircleShape),
                 ) {
-                    // Crisp top meniscus highlight
+                    if (lift > 0.04f && backdrop != null && backdrop.hasRecorded) {
+                        LiquidBackdropSlice(
+                            backdrop = backdrop,
+                            shape = CircleShape,
+                            cornerRadius = (barHeight - 8.dp) / 2,
+                            glassOpacity = 8,
+                            blurDp = 1.5.dp,
+                            refractionDp = 14.dp,
+                            dispersionDp = 5.0.dp,
+                            highlight = 0.85f,
+                            tintOverride = if (palette.isLight) Color.Black else Color.White,
+                            tintAlphaOverride = 0.03f,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { alpha = lift },
+                        )
+                    }
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.68f)
-                            .height(7.dp)
-                            .align(Alignment.TopCenter)
-                            .padding(top = 2.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = if (palette.isLight) 0.65f else 0.28f + lift * 0.14f),
-                                        Color.Transparent,
-                                    )
-                                )
+                            .matchParentSize()
+                            .background(selectedPillBg)
+                            .border(
+                                width = (0.5f + lift * 0.35f).dp,
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = if (palette.isLight) 0.48f * lift else 0.16f + 0.46f * lift),
+                                        Color.White.copy(alpha = 0.04f),
+                                        Color.White.copy(alpha = if (palette.isLight) 0.24f * lift else 0.08f + 0.28f * lift),
+                                    ),
+                                ),
+                                shape = CircleShape,
                             ),
                     )
                 }

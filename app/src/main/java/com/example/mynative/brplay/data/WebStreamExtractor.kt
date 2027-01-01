@@ -17,6 +17,14 @@ data class ExtractedStream(
     val referer: String = originPage,
 )
 
+data class ParsedStreamUrl(
+    val cleanUrl: String,
+    val referer: String,
+    val origin: String,
+    val userAgent: String,
+    val extraHeaders: Map<String, String> = emptyMap(),
+)
+
 /**
  * Multi-stage native video stream extractor for Brazilian & international anime/cartoon sites
  * (aniture-pt.com.br, animesdigital.org, animefire.plus, animesonlinecc.to, goanimes.net,
@@ -26,8 +34,71 @@ data class ExtractedStream(
  * Returns real direct media URLs (.mp4 / .m3u8 / .mkv / .webm) instead of raw webpage URLs.
  */
 object WebStreamExtractor {
-    private const val UA =
+    const val UA =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+
+    /**
+     * Parses optional `url|referer=...|ua=...` suffixes saved by StreamSnifferSheet
+     * and infers sensible Referer/Origin headers for known CDNs (prevents HTTP 403 Forbidden!).
+     */
+    fun parseStreamWithHeaders(rawUrl: String): ParsedStreamUrl {
+        val trimmed = rawUrl.trim()
+        val parts = trimmed.split('|')
+        val cleanUrl = parts.firstOrNull().orEmpty().trim()
+        var referer = ""
+        var ua = UA
+        val extras = mutableMapOf<String, String>()
+        parts.drop(1).forEach { seg ->
+            val key = seg.substringBefore('=').trim().lowercase(Locale.US)
+            val valStr = seg.substringAfter('=', "").trim()
+            if (valStr.isNotBlank()) {
+                when (key) {
+                    "referer", "referrer" -> referer = valStr
+                    "user-agent", "ua" -> ua = valStr
+                    "cookie" -> extras["Cookie"] = valStr
+                    "origin" -> extras["Origin"] = valStr
+                }
+            }
+        }
+        val low = cleanUrl.lowercase(Locale.US)
+        if (referer.isBlank()) {
+            referer = when {
+                "googlevideo.com" in low -> "https://www.youtube.com/"
+                "googleusercontent.com" in low || "blogger.com" in low -> "https://www.blogger.com/"
+                "aniture-pt" in low -> "https://aniture-pt.com.br/"
+                "animesdigital" in low -> "https://animesdigital.org/"
+                "animefire" in low -> "https://animefire.plus/"
+                "animesonlinecc" in low -> "https://animesonlinecc.to/"
+                "goanimes" in low -> "https://goanimes.net/"
+                "wcoflix" in low || "wcofun" in low || "wcostream" in low -> "https://www.wcoflix.tv/"
+                "streamtape" in low -> "https://streamtape.com/"
+                "mp4upload" in low -> "https://www.mp4upload.com/"
+                "dood" in low -> "https://d000d.com/"
+                "mixdrop" in low -> "https://mixdrop.ag/"
+                "vidsrc" in low -> "https://vidsrc.cc/"
+                else -> runCatching {
+                    val uri = URI(cleanUrl)
+                    if (uri.scheme != null && uri.host != null) "${uri.scheme}://${uri.host}/" else ""
+                }.getOrDefault("")
+            }
+        }
+        val origin = extras["Origin"] ?: runCatching {
+            val uri = URI(referer)
+            if (uri.scheme != null && uri.host != null) "${uri.scheme}://${uri.host}" else ""
+        }.getOrDefault("")
+        return ParsedStreamUrl(
+            cleanUrl = cleanUrl,
+            referer = referer,
+            origin = origin,
+            userAgent = ua,
+            extraHeaders = extras,
+        )
+    }
+
+    fun isExpiringGoogleVideo(url: String): Boolean {
+        val low = url.lowercase(Locale.US)
+        return "googlevideo.com" in low || "googleusercontent.com" in low
+    }
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(7, TimeUnit.SECONDS)

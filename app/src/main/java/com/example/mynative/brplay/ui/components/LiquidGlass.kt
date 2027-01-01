@@ -259,6 +259,8 @@ fun LiquidBackdropSlice(
     refractionDp: Dp = 26.dp,
     dispersionDp: Dp = 4.2.dp,
     highlight: Float = 0.90f,
+    tintOverride: Color? = null,
+    tintAlphaOverride: Float? = null,
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalBrPlayPalette.current
@@ -280,11 +282,12 @@ fun LiquidBackdropSlice(
     val cornerPx = with(density) { cornerRadius.toPx() }
     val refractionPx = with(density) { refractionDp.toPx() } * (1.15f - ratio * 0.25f)
     val dispersionPx = with(density) { dispersionDp.toPx() } * (1.10f - ratio * 0.25f)
-    val tintAlpha = if (palette.isLight) {
+    val tintAlpha = tintAlphaOverride ?: if (palette.isLight) {
         0.18f + ratio * 0.24f
     } else {
         0.08f + ratio * 0.24f
     }
+    val effectiveTint = tintOverride ?: palette.glassBaseTint
 
     Box(
         modifier = modifier
@@ -311,7 +314,7 @@ fun LiquidBackdropSlice(
                                     refractionPx = refractionPx,
                                     dispersionPx = dispersionPx,
                                     highlight = highlight,
-                                    tint = palette.glassBaseTint,
+                                    tint = effectiveTint,
                                     tintAlpha = tintAlpha,
                                 )
                             }.getOrElse {
