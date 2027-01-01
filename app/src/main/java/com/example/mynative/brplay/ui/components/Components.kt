@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.mynative.brplay.data.Movie
+import com.example.mynative.brplay.data.ThemeMode
 import com.example.mynative.brplay.ui.theme.LocalBrPlayPalette
 import kotlin.math.roundToInt
 
@@ -217,14 +218,14 @@ fun DockBar(
         label = "cndyPillLift",
     )
 
-    // Exact CNDY1390 ratio: 64dp outer bar, 56dp inner capsule, 4dp padding, 78dp pressed lens
+    // Exact specs from liquid-glass-brplay-preview.html & BRPlay_LiquidGlass (3).html
     val barHeight: Dp by animateDpAsState(
-        targetValue = if (compact) 56.dp else 64.dp,
+        targetValue = if (compact) 58.dp else 72.dp,
         animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
         label = "cndyBarHeight",
     )
     val barMaxWidth: Dp by animateDpAsState(
-        targetValue = if (compact) 292.dp else 348.dp,
+        targetValue = if (compact) 300.dp else 360.dp,
         animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
         label = "cndyBarWidth",
     )
@@ -240,24 +241,54 @@ fun DockBar(
     )
 
     val iconSize: Dp by animateDpAsState(
-        targetValue = if (compact) 22.dp else 24.dp,
+        targetValue = if (compact) 22.dp else 25.dp,
         animationSpec = spring(dampingRatio = 0.80f, stiffness = 400f),
         label = "cndyIconSize",
     )
 
-    // CNDY1390 label colors: captureBlue rgb(0,136,255) light / rgb(0,145,255) dark
-    val activeColor = if (palette.isLight) Color(0xFF0088FF) else Color(0xFF0091FF)
-    val inactiveColor = if (palette.isLight) Color(0xFF111318) else Color.White.copy(alpha = 0.90f)
+    // Exact HTML theme palette:
+    // - MIDNIGHT (blue): bar rgba(20,34,66,0.50), rim rgba(255,255,255,0.44), active #FFA056, pill rgba(255,255,255,0.18)
+    // - BLACK: bar rgba(34,34,38,0.58), rim rgba(255,255,255,0.34), active #FFFFFF, pill rgba(255,255,255,0.20)
+    // - LIGHT: bar rgba(255,255,255,0.62), rim rgba(255,255,255,0.85), active #15171C, pill rgba(25,30,40,0.12)
+    val barTint = when (palette.mode) {
+        ThemeMode.MIDNIGHT -> Color(0xFF142242).copy(alpha = 0.50f)
+        ThemeMode.BLACK -> Color(0xFF222226).copy(alpha = 0.58f)
+        ThemeMode.LIGHT -> Color.White.copy(alpha = 0.62f)
+    }
+    val rimTopColor = when (palette.mode) {
+        ThemeMode.MIDNIGHT -> Color.White.copy(alpha = 0.52f)
+        ThemeMode.BLACK -> Color.White.copy(alpha = 0.42f)
+        ThemeMode.LIGHT -> Color.White.copy(alpha = 0.92f)
+    }
+    val rimBottomColor = when (palette.mode) {
+        ThemeMode.MIDNIGHT -> Color.White.copy(alpha = 0.24f)
+        ThemeMode.BLACK -> Color.White.copy(alpha = 0.18f)
+        ThemeMode.LIGHT -> Color.Black.copy(alpha = 0.10f)
+    }
+    val activeColor = when (palette.mode) {
+        ThemeMode.MIDNIGHT -> Color(0xFFFFA056)
+        ThemeMode.BLACK -> Color.White
+        ThemeMode.LIGHT -> Color(0xFF15171C)
+    }
+    val inactiveColor = when (palette.mode) {
+        ThemeMode.MIDNIGHT -> Color.White.copy(alpha = 0.78f)
+        ThemeMode.BLACK -> Color.White.copy(alpha = 0.68f)
+        ThemeMode.LIGHT -> Color(0xFF15171C).copy(alpha = 0.58f)
+    }
+    val selectedPillBg = when (palette.mode) {
+        ThemeMode.MIDNIGHT -> Color.White.copy(alpha = 0.18f + lift * 0.08f)
+        ThemeMode.BLACK -> Color.White.copy(alpha = 0.20f + lift * 0.08f)
+        ThemeMode.LIGHT -> Color(0xFF191E28).copy(alpha = 0.12f + lift * 0.05f)
+    }
 
-    // Velocity-proportional droplet squash & stretch (CNDY1390 squash: xGain 0.75, yGain 0.25, max 0.2)
+    // Velocity-proportional droplet squash & stretch
     val delta = (animatedPos - targetFraction).coerceIn(-1f, 1f)
     val moveAbs = kotlin.math.abs(delta)
-    val stretchX = (moveAbs * 0.20f).coerceIn(0f, 0.20f)
-    val squashY = (moveAbs * 0.08f).coerceIn(0f, 0.08f)
-    // Magnetic bar shift (max 4.dp) toward the active drag position
+    val stretchX = (moveAbs * 0.18f).coerceIn(0f, 0.18f)
+    val squashY = (moveAbs * 0.07f).coerceIn(0f, 0.07f)
     val normalizedPos = ((animatedPos / (allTabs.size - 1).coerceAtLeast(1)) - 0.5f) * 2f
     val barShiftX = (normalizedPos * 4f * lift).dp
-    val barScaleBoost = 1f + lift * 0.025f
+    val barScaleBoost = 1f + lift * 0.022f
 
     Box(
         modifier = modifier
@@ -271,44 +302,60 @@ fun DockBar(
     ) {
         Box(
             modifier = Modifier
+                .fillMaxWidth(if (compact) 0.78f else 0.92f)
                 .widthIn(max = barMaxWidth)
-                .fillMaxWidth(if (compact) 0.74f else 0.88f)
                 .height(barHeight)
                 .offset(x = barShiftX)
                 .graphicsLayer {
                     scaleX = barScaleBoost
                     scaleY = barScaleBoost
                     clip = false
-                },
+                }
+                .shadow(
+                    elevation = if (palette.isLight) 16.dp else 28.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.16f else 0.42f),
+                    spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.22f else 0.65f),
+                ),
             contentAlignment = Alignment.Center,
         ) {
-            // Layer 1: Exact CNDY1390 / Kyant0 Liquid Glass capsule background (refraction 24dp, blur 8dp)
+            // Layer 1: Optical frosted liquid-glass shell (blur 18dp, frost 0.66 feel)
             GlassSurface(
                 modifier = Modifier.fillMaxSize(),
                 shape = CircleShape,
                 cornerRadius = barHeight / 2,
-                glassOpacity = glassOpacity.coerceIn(14, 48),
-                blurDp = 7.dp,
-                refractionDp = 24.dp,
+                glassOpacity = glassOpacity.coerceIn(18, 66),
+                blurDp = 18.dp,
+                refractionDp = 20.dp,
                 backdrop = backdrop,
                 contentAlignment = Alignment.Center,
             ) {
-                // Ultra-thin dark/light tint veil matching defaults.js tint
                 Box(
                     modifier = Modifier
                         .matchParentSize()
+                        .background(barTint)
                         .background(
-                            if (palette.isLight) Color(0xFFFAFAFA).copy(alpha = 0.24f)
-                            else Color(0xFF121212).copy(alpha = 0.28f)
+                            Brush.verticalGradient(
+                                0.0f to Color.White.copy(alpha = if (palette.isLight) 0.34f else 0.16f),
+                                0.45f to Color.Transparent,
+                                1.0f to Color.Black.copy(alpha = if (palette.isLight) 0.03f else 0.12f),
+                            )
+                        )
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.verticalGradient(
+                                listOf(rimTopColor, rimBottomColor.copy(alpha = 0.22f), rimBottomColor)
+                            ),
+                            shape = CircleShape,
                         ),
                 )
             }
 
-            // Layer 2: Unclipped interactive track so the pressed droplet lens can swell taller than the bar!
+            // Layer 2: Unclipped interactive track so the active pill glides & swells cleanly
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(4.dp)
+                    .padding(6.dp)
                     .graphicsLayer { clip = false }
                     .pointerInput(allTabs) {
                         detectHorizontalDragGestures(
@@ -332,11 +379,10 @@ fun DockBar(
                     },
             ) {
                 val cellWidth = maxWidth / allTabs.size
-                // CNDY1390 exact droplet swell: 78 / 56 = 1.39x height during press/drag!
-                val lensScaleX = 1f + lift * 0.14f + stretchX
-                val lensScaleY = 1f + lift * 0.39f - squashY
+                val lensScaleX = 1f + lift * 0.10f + stretchX
+                val lensScaleY = 1f + lift * 0.22f - squashY
 
-                // Optical magnifying droplet lens (rest pill -> glowing swollen glass lens on drag!)
+                // Translucent inner active pill matching BRPlay_LiquidGlass (3).html
                 Box(
                     modifier = Modifier
                         .offset(x = cellWidth * animatedPos)
@@ -347,55 +393,32 @@ fun DockBar(
                             scaleY = lensScaleY
                             clip = false
                         }
-                        .shadow(
-                            elevation = if (dragging) 18.dp else 8.dp,
-                            shape = CircleShape,
-                            ambientColor = activeColor.copy(alpha = 0.22f * lift),
-                            spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.16f else 0.45f),
-                        )
                         .clip(CircleShape)
-                        .background(
-                            if (palette.isLight) {
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.Black.copy(alpha = 0.08f - lift * 0.04f),
-                                        Color.White.copy(alpha = 0.45f + lift * 0.28f),
-                                    )
-                                )
-                            } else {
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.White.copy(alpha = 0.14f + lift * 0.10f),
-                                        Color.White.copy(alpha = 0.07f + lift * 0.03f),
-                                        Color.White.copy(alpha = 0.12f + lift * 0.08f),
-                                    )
-                                )
-                            }
-                        )
+                        .background(selectedPillBg)
                         .border(
-                            width = (0.65f + lift * 0.45f).dp,
-                            brush = Brush.linearGradient(
+                            width = (0.75f + lift * 0.35f).dp,
+                            brush = Brush.verticalGradient(
                                 listOf(
-                                    Color.White.copy(alpha = if (palette.isLight) 0.85f else 0.56f + lift * 0.28f),
+                                    Color.White.copy(alpha = if (palette.isLight) 0.72f else 0.42f + lift * 0.22f),
                                     Color.White.copy(alpha = 0.08f),
-                                    Color.White.copy(alpha = if (palette.isLight) 0.55f else 0.34f + lift * 0.20f),
+                                    Color.White.copy(alpha = if (palette.isLight) 0.32f else 0.18f),
                                 )
                             ),
                             shape = CircleShape,
                         ),
                 ) {
-                    // Subtle top meniscus highlight matching CNDY1390 specular rim
+                    // Crisp top meniscus highlight
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.72f)
-                            .height(8.dp)
+                            .fillMaxWidth(0.68f)
+                            .height(7.dp)
                             .align(Alignment.TopCenter)
                             .padding(top = 2.dp)
                             .clip(CircleShape)
                             .background(
                                 Brush.verticalGradient(
                                     listOf(
-                                        Color.White.copy(alpha = if (palette.isLight) 0.72f else 0.28f + lift * 0.14f),
+                                        Color.White.copy(alpha = if (palette.isLight) 0.65f else 0.28f + lift * 0.14f),
                                         Color.Transparent,
                                     )
                                 )
@@ -403,7 +426,7 @@ fun DockBar(
                     )
                 }
 
-                // Tab icons & labels (zero bleed, crisp active glow!)
+                // Tab icons & labels
                 Row(
                     modifier = Modifier.fillMaxSize(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -416,11 +439,11 @@ fun DockBar(
                         val pressed by interaction.collectIsPressedAsState()
                         val itemScale by animateFloatAsState(
                             targetValue = when {
-                                pressed -> 0.86f
-                                focused -> 1.04f + lift * 0.10f
+                                pressed -> 0.88f
+                                focused -> 1.04f + lift * 0.08f
                                 else -> 1f
                             },
-                            animationSpec = spring(dampingRatio = 0.58f, stiffness = 460f),
+                            animationSpec = spring(dampingRatio = 0.60f, stiffness = 460f),
                             label = "cndyIconScale_$idx",
                         )
 
@@ -441,7 +464,7 @@ fun DockBar(
                                     scaleY = itemScale
                                 },
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 2.dp, Alignment.CenterVertically),
+                                verticalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 3.dp, Alignment.CenterVertically),
                             ) {
                                 when (tab) {
                                     DockTab.Home -> HomeGlyph(
@@ -482,8 +505,9 @@ fun DockBar(
                                     Text(
                                         text = tab.label,
                                         color = iconColor,
-                                        fontSize = 10.5.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+                                        letterSpacing = 0.1.sp,
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Clip,
@@ -499,113 +523,110 @@ fun DockBar(
 }
 
 /**
- * Exact Home glyph from teste_interface_fa656085.html:
- * - Inactive: outline house (`M4.5 12.5 L12 5 L19.5 12.5 V21.5 H14 V14.5 H10 V21.5 H4.5 Z`)
- * - Active: filled house + parallel outer roof stroke (`M2 10.5 L12 0.5 L22 10.5`)
+ * Exact rounded House glyph from liquid-glass-brplay-preview.html / BRPlay_LiquidGlass (3).html.
  */
 @Composable
 private fun HomeGlyph(active: Boolean, color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val sx = size.width / 24f
         val sy = size.height / 24f
-        val strokeW = 1.65f * sx
+        val strokeW = (if (active) 1.6f else 1.85f) * sx
 
         val house = Path().apply {
-            moveTo(4.5f * sx, 12.5f * sy)
-            lineTo(12f * sx, 5f * sy)
-            lineTo(19.5f * sx, 12.5f * sy)
-            lineTo(19.5f * sx, 21.5f * sy)
-            lineTo(14f * sx, 21.5f * sy)
-            lineTo(14f * sx, 14.5f * sy)
-            lineTo(10f * sx, 14.5f * sy)
-            lineTo(10f * sx, 21.5f * sy)
-            lineTo(4.5f * sx, 21.5f * sy)
+            moveTo(5.2f * sx, 11.4f * sy)
+            lineTo(11.2f * sx, 4.0f * sy)
+            quadraticTo(12f * sx, 3.0f * sy, 12.8f * sx, 4.0f * sy)
+            lineTo(18.8f * sx, 11.4f * sy)
+            lineTo(18.8f * sx, 18.8f * sy)
+            quadraticTo(18.8f * sx, 20.6f * sy, 17.0f * sx, 20.6f * sy)
+            lineTo(13.8f * sx, 20.6f * sy)
+            lineTo(13.8f * sx, 15.6f * sy)
+            lineTo(10.2f * sx, 15.6f * sy)
+            lineTo(10.2f * sx, 20.6f * sy)
+            lineTo(7.0f * sx, 20.6f * sy)
+            quadraticTo(5.2f * sx, 20.6f * sy, 5.2f * sx, 18.8f * sy)
             close()
+        }
+        val roof = Path().apply {
+            moveTo(3.0f * sx, 11.0f * sy)
+            lineTo(11.2f * sx, 3.4f * sy)
+            quadraticTo(12f * sx, 2.7f * sy, 12.8f * sx, 3.4f * sy)
+            lineTo(21.0f * sx, 11.0f * sy)
         }
         if (active) {
             drawPath(path = house, color = color)
-            val roof = Path().apply {
-                moveTo(2f * sx, 10.5f * sy)
-                lineTo(12f * sx, 0.8f * sy)
-                lineTo(22f * sx, 10.5f * sy)
-            }
-            drawPath(
-                path = roof,
-                color = color,
-                style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
         }
         drawPath(
             path = house,
             color = color,
             style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
+        drawPath(
+            path = roof,
+            color = color,
+            style = Stroke(width = 2.0f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }
 
 /**
- * Exact Library/Novidades glyph from teste_interface_fa656085.html:
- * - Two solid horizontal bars stacked on top
- * - Bottom rounded rectangle: outline when inactive -> solid filled when active
+ * Exact 2x2 rounded square grid glyph ("Novidades") from liquid-glass-brplay-preview.html.
  */
 @Composable
 private fun LibraryGlyph(active: Boolean, color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val sx = size.width / 24f
         val sy = size.height / 24f
-        val strokeW = 1.65f * sx
-
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(7.5f * sx, 3f * sy),
-            size = Size(9f * sx, 1.65f * sy),
-            cornerRadius = CornerRadius(0.85f * sx, 0.85f * sy),
+        val strokeW = 1.85f * sx
+        val corner = CornerRadius(2.3f * sx, 2.3f * sy)
+        val cell = Size(7.6f * sx, 7.6f * sy)
+        val coords = listOf(
+            Offset(3.2f * sx, 3.2f * sy),
+            Offset(13.2f * sx, 3.2f * sy),
+            Offset(3.2f * sx, 13.2f * sy),
+            Offset(13.2f * sx, 13.2f * sy),
         )
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(5f * sx, 7.5f * sy),
-            size = Size(14f * sx, 1.65f * sy),
-            cornerRadius = CornerRadius(0.85f * sx, 0.85f * sy),
-        )
-        if (active) {
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(2f * sx, 12f * sy),
-                size = Size(20f * sx, 9f * sy),
-                cornerRadius = CornerRadius(2.5f * sx, 2.5f * sy),
-            )
+        coords.forEach { topLeft ->
+            if (active) {
+                drawRoundRect(
+                    color = color,
+                    topLeft = topLeft,
+                    size = cell,
+                    cornerRadius = corner,
+                )
+            } else {
+                drawRoundRect(
+                    color = color,
+                    topLeft = topLeft,
+                    size = cell,
+                    cornerRadius = corner,
+                    style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+            }
         }
-        drawRoundRect(
-            color = color,
-            topLeft = Offset(2f * sx, 12f * sy),
-            size = Size(20f * sx, 9f * sy),
-            cornerRadius = CornerRadius(2.5f * sx, 2.5f * sy),
-            style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
     }
 }
 
 /**
- * Exact Search glyph from teste_interface_fa656085.html:
- * Clean crisp magnifying glass outline (slightly bolder stroke when active).
+ * Exact rounded magnifying glass glyph ("Busca") from liquid-glass-brplay-preview.html.
  */
 @Composable
 private fun SearchGlyph(active: Boolean, color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val sx = size.width / 24f
         val sy = size.height / 24f
-        val strokeW = (if (active) 2.2f else 1.65f) * sx
+        val strokeW = (if (active) 2.5f else 2.0f) * sx
 
         drawCircle(
             color = color,
-            radius = 7f * sx,
-            center = Offset(11f * sx, 11f * sy),
+            radius = 6.8f * sx,
+            center = Offset(10.8f * sx, 10.8f * sy),
             style = Stroke(width = strokeW),
         )
         drawLine(
             color = color,
-            start = Offset(16.5f * sx, 16.5f * sy),
-            end = Offset(21.5f * sx, 21.5f * sy),
+            start = Offset(16.0f * sx, 16.0f * sy),
+            end = Offset(20.8f * sx, 20.8f * sy),
             strokeWidth = strokeW,
             cap = StrokeCap.Round,
         )

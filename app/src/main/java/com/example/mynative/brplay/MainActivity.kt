@@ -56,6 +56,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.example.mynative.brplay.data.AppData
 import com.example.mynative.brplay.data.CatalogRepository
 import com.example.mynative.brplay.data.Movie
+import com.example.mynative.brplay.data.PlayRequest
 import com.example.mynative.brplay.data.Profile
 import com.example.mynative.brplay.data.ThemeMode
 import com.example.mynative.brplay.data.firstPlayableUrl
@@ -175,7 +176,7 @@ private fun AppRoot() {
         var dockCompact by remember { mutableStateOf(false) }
         var categoriesOpen by remember { mutableStateOf(false) }
         var detail by remember { mutableStateOf<Movie?>(null) }
-        var player by remember { mutableStateOf<Pair<String, String>?>(null) }
+        var player by remember { mutableStateOf<PlayRequest?>(null) }
         var query by remember { mutableStateOf("") }
         var tmdbResults by remember { mutableStateOf<List<Movie>>(emptyList()) }
 
@@ -219,7 +220,15 @@ private fun AppRoot() {
 
         val openMovie: (Movie) -> Unit = { detail = it }
         val playMovie: (Movie) -> Unit = { movie ->
-            movie.firstPlayableUrl()?.let { player = it to movie.primaryLabel() }
+            movie.firstPlayableUrl()?.let {
+                player = PlayRequest(
+                    url = it,
+                    title = movie.primaryLabel(),
+                    isTrailer = false,
+                    externalAudioUrl = movie.externalAudioUrl,
+                    audioOffsetMs = movie.audioOffsetMs,
+                )
+            }
         }
 
         // Shared-element seamless profile launch state (never blinks out & reappears!)
@@ -465,7 +474,7 @@ private fun AppRoot() {
                                 glassOpacity = glassOpacity,
                                 onDismiss = { detail = null },
                                 onSelectRelated = { selected -> detail = selected },
-                                onPlay = { url, title -> player = url to title },
+                                onPlay = { req -> player = req },
                             )
                         }
                     }
@@ -546,8 +555,15 @@ private fun AppRoot() {
             }
         }
 
-        player?.let { (url, title) ->
-            PlayerScreen(url = url, title = title, onBack = { player = null })
+        player?.let { req ->
+            PlayerScreen(
+                url = req.url,
+                title = req.title,
+                isTrailer = req.isTrailer,
+                externalAudioUrl = req.externalAudioUrl,
+                audioOffsetMs = req.audioOffsetMs,
+                onBack = { player = null },
+            )
         }
     }
 }

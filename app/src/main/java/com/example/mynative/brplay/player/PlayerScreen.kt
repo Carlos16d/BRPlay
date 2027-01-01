@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -21,6 +22,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,7 +51,9 @@ import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -79,6 +84,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -86,10 +93,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import com.example.mynative.brplay.data.detectMediaSource
 import com.example.mynative.brplay.data.looksLikeTorrent
 import kotlinx.coroutines.delay
 import org.videolan.libvlc.LibVLC
@@ -135,10 +147,40 @@ private data class TrackOption(val id: Int, val name: String)
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-fun PlayerScreen(url: String, title: String, onBack: () -> Unit) {
+fun PlayerScreen(
+    url: String,
+    title: String,
+    isTrailer: Boolean = false,
+    externalAudioUrl: String = "",
+    audioOffsetMs: Long = 0L,
+    onBack: () -> Unit,
+) {
     val context = LocalContext.current
     val youtubeId = remember(url) { extractYouTubeId(url) }
     val isTorrent = remember(url) { looksLikeTorrent(url) }
+    val sourceInfo = remember(url) { detectMediaSource(url) }
+    val isWebSource = remember(url, youtubeId, isTorrent) {
+        youtubeId == null && !isTorrent && sourceInfo.format == "WEB" && url.startsWith("http", true)
+    }
+
+    // Main content (NOT trailers) locks automatically into immersive landscape fullscreen!
+    DisposableEffect(isTrailer) {
+        val activity = context.findActivity()
+        val prevOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        val window = activity?.window
+        val controller = if (window != null) WindowCompat.getInsetsController(window, window.decorView) else null
+        if (!isTrailer) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller?.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            if (!isTrailer) {
+                activity?.requestedOrientation = prevOrientation
+                controller?.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
 
     if (youtubeId != null) {
         YouTubeEmbedPlayer(videoId = youtubeId, title = title, onBack = onBack)
@@ -146,24 +188,47 @@ fun PlayerScreen(url: String, title: String, onBack: () -> Unit) {
     }
 
     if (isTorrent) {
-        TorrentVlcPlayer(source = url, title = title, onBack = onBack)
+        TorrentVlcPlayer(
+            source = url,
+            title = title,
+            externalAudioUrl = externalAudioUrl.trim(),
+            initialAudioOffsetMs = audioOffsetMs,
+            onBack = onBack,
+        )
         return
     }
 
-    val exo = remember(url) {
+    if (isWebSource) {
+        WebSourcePlayer(url = url, title = title, onBack = onBack)
+        return
+    }
+
+    val hasExternalAudio = externalAudioUrl.isNotBlank()
+    val exo = remember(url, hasExternalAudio) {
         if (url.isBlank()) null else ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(url))
             repeatMode = Player.REPEAT_MODE_OFF
+            volume = if (hasExternalAudio) 0f else 1f
             prepare()
             playWhenReady = true
         }
     }
-    DisposableEffect(exo) {
+    val audioExo = remember(externalAudioUrl) {
+        if (externalAudioUrl.isBlank()) null else ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(externalAudioUrl.trim()))
+            repeatMode = Player.REPEAT_MODE_OFF
+            volume = 1f
+            prepare()
+            playWhenReady = true
+        }
+    }
+    DisposableEffect(exo, audioExo) {
         val activity = context.findActivity()
         activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose {
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             exo?.release()
+            audioExo?.release()
         }
     }
 
@@ -174,12 +239,23 @@ fun PlayerScreen(url: String, title: String, onBack: () -> Unit) {
     var speedIndex by remember { mutableIntStateOf(0) }
     val speeds = listOf(1.0f, 1.25f, 1.5f, 2.0f)
 
-    LaunchedEffect(exo?.isPlaying) {
+    var fillMode by remember { mutableStateOf(false) }
+    var zoomScale by remember { mutableFloatStateOf(1f) }
+    var offsetMs by remember(externalAudioUrl, audioOffsetMs) { mutableLongStateOf(audioOffsetMs) }
+
+    LaunchedEffect(exo, audioExo, offsetMs) {
         while (exo != null) {
             position = exo.currentPosition.coerceAtLeast(0L)
             duration = exo.duration.coerceAtLeast(1L)
             playing = exo.isPlaying
-            delay(400)
+            if (audioExo != null) {
+                audioExo.playWhenReady = exo.playWhenReady
+                val targetAudio = (position + offsetMs).coerceAtLeast(0L)
+                if (kotlin.math.abs(audioExo.currentPosition - targetAudio) > 420L) {
+                    audioExo.seekTo(targetAudio)
+                }
+            }
+            delay(350)
         }
     }
 
@@ -194,10 +270,24 @@ fun PlayerScreen(url: String, title: String, onBack: () -> Unit) {
         Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { controlsVisible = !controlsVisible },
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { controlsVisible = !controlsVisible },
+                    onDoubleTap = {
+                        fillMode = !fillMode
+                        zoomScale = 1f
+                        controlsVisible = true
+                    },
+                )
+            }
+            .pointerInput(Unit) {
+                detectTransformGestures { _, _, zoom, _ ->
+                    if (zoom != 1f) {
+                        zoomScale = (zoomScale * zoom).coerceIn(1f, 2.5f)
+                        if (zoomScale > 1.05f) fillMode = false
+                    }
+                }
+            },
     ) {
         if (exo != null) {
             AndroidView(
@@ -205,10 +295,19 @@ fun PlayerScreen(url: String, title: String, onBack: () -> Unit) {
                     PlayerView(ctx).apply {
                         player = exo
                         useController = false
+                        resizeMode = if (fillMode) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                         setShutterBackgroundColor(android.graphics.Color.BLACK)
                     }
                 },
-                modifier = Modifier.fillMaxSize(),
+                update = { view ->
+                    view.resizeMode = if (fillMode) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = zoomScale
+                        scaleY = zoomScale
+                    },
             )
             AnimatedVisibility(
                 visible = controlsVisible,
@@ -250,6 +349,31 @@ fun PlayerScreen(url: String, title: String, onBack: () -> Unit) {
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
+                        // Zoom / Fill toggle pill
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.16f))
+                                .clickable {
+                                    fillMode = !fillMode
+                                    zoomScale = 1f
+                                }
+                                .padding(horizontal = 11.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(Icons.Filled.FitScreen, "Ajustar tela", tint = Color.White, modifier = Modifier.size(18.dp))
+                            Text(
+                                when {
+                                    zoomScale > 1.04f -> String.format(Locale.US, "%.1fx", zoomScale)
+                                    fillMode -> "Preencher"
+                                    else -> "Ajustar"
+                                },
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
 
                     Row(
@@ -258,7 +382,11 @@ fun PlayerScreen(url: String, title: String, onBack: () -> Unit) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconButton(
-                            onClick = { exo.seekTo((exo.currentPosition - 10_000L).coerceAtLeast(0L)) },
+                            onClick = {
+                                val nextPos = (exo.currentPosition - 10_000L).coerceAtLeast(0L)
+                                exo.seekTo(nextPos)
+                                audioExo?.seekTo((nextPos + offsetMs).coerceAtLeast(0L))
+                            },
                             modifier = Modifier.size(56.dp).background(Color.White.copy(alpha = 0.16f), CircleShape),
                         ) {
                             Icon(Icons.Filled.Replay10, "Voltar 10s", tint = Color.White, modifier = Modifier.size(32.dp))
@@ -268,6 +396,7 @@ fun PlayerScreen(url: String, title: String, onBack: () -> Unit) {
                                 val next = !playing
                                 playing = next
                                 exo.playWhenReady = next
+                                audioExo?.playWhenReady = next
                             },
                             modifier = Modifier.size(72.dp).background(Color.White, CircleShape),
                         ) {
@@ -279,7 +408,11 @@ fun PlayerScreen(url: String, title: String, onBack: () -> Unit) {
                             )
                         }
                         IconButton(
-                            onClick = { exo.seekTo((exo.currentPosition + 10_000L).coerceAtMost(duration)) },
+                            onClick = {
+                                val nextPos = (exo.currentPosition + 10_000L).coerceAtMost(duration)
+                                exo.seekTo(nextPos)
+                                audioExo?.seekTo((nextPos + offsetMs).coerceAtLeast(0L))
+                            },
                             modifier = Modifier.size(56.dp).background(Color.White.copy(alpha = 0.16f), CircleShape),
                         ) {
                             Icon(Icons.Filled.Forward10, "Avançar 10s", tint = Color.White, modifier = Modifier.size(32.dp))
@@ -287,13 +420,27 @@ fun PlayerScreen(url: String, title: String, onBack: () -> Unit) {
                     }
 
                     Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+                        if (hasExternalAudio) {
+                            ExternalAudioSyncBar(
+                                offsetMs = offsetMs,
+                                onAdjust = { delta ->
+                                    offsetMs += delta
+                                    audioExo?.seekTo((exo.currentPosition + offsetMs).coerceAtLeast(0L))
+                                },
+                                modifier = Modifier.padding(bottom = 6.dp),
+                            )
+                        }
                         Slider(
                             value = position.toFloat().coerceIn(0f, duration.toFloat()),
                             valueRange = 0f..duration.toFloat().coerceAtLeast(1f),
-                            onValueChange = { exo.seekTo(it.toLong()) },
+                            onValueChange = { v ->
+                                val target = v.toLong()
+                                exo.seekTo(target)
+                                audioExo?.seekTo((target + offsetMs).coerceAtLeast(0L))
+                            },
                             colors = SliderDefaults.colors(
-                                thumbColor = Color(0xFFE50914),
-                                activeTrackColor = Color(0xFFE50914),
+                                thumbColor = Color(0xFFFFA056),
+                                activeTrackColor = Color(0xFFFFA056),
                                 inactiveTrackColor = Color.White.copy(alpha = 0.30f),
                             ),
                         )
@@ -310,10 +457,12 @@ fun PlayerScreen(url: String, title: String, onBack: () -> Unit) {
                             )
                             Row(
                                 modifier = Modifier
-                                    .background(Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White.copy(alpha = 0.16f))
                                     .clickable {
                                         speedIndex = (speedIndex + 1) % speeds.size
                                         exo.setPlaybackSpeed(speeds[speedIndex])
+                                        audioExo?.setPlaybackSpeed(speeds[speedIndex])
                                     }
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -347,6 +496,116 @@ fun PlayerScreen(url: String, title: String, onBack: () -> Unit) {
     }
 }
 
+@Composable
+private fun ExternalAudioSyncBar(
+    offsetMs: Long,
+    onAdjust: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.Black.copy(alpha = 0.58f))
+            .border(0.9.dp, Color(0xFF30D158).copy(alpha = 0.55f), RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Filled.GraphicEq, null, tint = Color(0xFF30D158), modifier = Modifier.size(16.dp))
+        Text("Áudio Externo", color = Color(0xFF5CE67E), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.16f))
+                .clickable { onAdjust(-250L) }
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+        ) {
+            Text("-250ms", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+        Text(
+            String.format(Locale.US, "%+dms", offsetMs),
+            color = Color(0xFFFFA056),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+        )
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.16f))
+                .clickable { onAdjust(+250L) }
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+        ) {
+            Text("+250ms", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun WebSourcePlayer(url: String, title: String, onBack: () -> Unit) {
+    val context = LocalContext.current
+    var controlsVisible by remember { mutableStateOf(true) }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    setBackgroundColor(android.graphics.Color.BLACK)
+                    settings.apply {
+                        javaScriptEnabled = true
+                        domStorageEnabled = true
+                        mediaPlaybackRequiresUserGesture = false
+                        useWideViewPort = true
+                        loadWithOverviewMode = true
+                    }
+                    webChromeClient = WebChromeClient()
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
+                    }
+                    loadUrl(url)
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .fillMaxWidth()
+                .background(Color.Black.copy(alpha = if (controlsVisible) 0.64f else 0.18f))
+                .statusBarsPadding()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.size(40.dp).background(Color.White.copy(alpha = 0.16f), CircleShape),
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(
+                title,
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).clickable { controlsVisible = !controlsVisible },
+            )
+            IconButton(
+                onClick = {
+                    runCatching {
+                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)))
+                    }
+                },
+                modifier = Modifier.size(40.dp).background(Color.White.copy(alpha = 0.16f), CircleShape),
+            ) {
+                Icon(Icons.Filled.OpenInNew, "Abrir no navegador", tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+}
+
 /**
  * Native torrent streaming player powered by Carlos16d/TorrentPlay:
  * TorrentEngine (libtorrent4j adaptive bandwidth + startup gate + fast seek)
@@ -354,7 +613,13 @@ fun PlayerScreen(url: String, title: String, onBack: () -> Unit) {
  * -> LibVLC (HW decoding, low-latency prefetch, audio & subtitle track selection).
  */
 @Composable
-private fun TorrentVlcPlayer(source: String, title: String, onBack: () -> Unit) {
+private fun TorrentVlcPlayer(
+    source: String,
+    title: String,
+    externalAudioUrl: String = "",
+    initialAudioOffsetMs: Long = 0L,
+    onBack: () -> Unit,
+) {
     val context = LocalContext.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val seekExecutor = remember { Executors.newSingleThreadExecutor() }
@@ -384,6 +649,24 @@ private fun TorrentVlcPlayer(source: String, title: String, onBack: () -> Unit) 
     var subtitleTracks by remember { mutableStateOf<List<TrackOption>>(emptyList()) }
     var currentSubtitleTrack by remember { mutableIntStateOf(-1) }
     var retryNonce by remember { mutableIntStateOf(0) }
+
+    // Pinch-to-zoom + double-tap fill/fit toggle
+    var zoomScale by remember(source) { mutableFloatStateOf(1f) }
+    var fillMode by remember(source) { mutableStateOf(false) }
+    val hasExternalAudio = externalAudioUrl.isNotBlank()
+    var offsetMs by remember(externalAudioUrl, initialAudioOffsetMs) { mutableLongStateOf(initialAudioOffsetMs) }
+    val audioExo = remember(externalAudioUrl) {
+        if (externalAudioUrl.isBlank()) null else ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(externalAudioUrl))
+            repeatMode = Player.REPEAT_MODE_OFF
+            volume = 1f
+            prepare()
+            playWhenReady = false
+        }
+    }
+    DisposableEffect(audioExo) {
+        onDispose { audioExo?.release() }
+    }
 
     val holder = remember(source, retryNonce) {
         val options = arrayListOf(
@@ -427,6 +710,7 @@ private fun TorrentVlcPlayer(source: String, title: String, onBack: () -> Unit) 
             }
             holder.player.media = media
             media.release()
+            if (hasExternalAudio) holder.player.volume = 0
             holder.player.play()
         }.onFailure { err ->
             mainHandler.post {
@@ -709,8 +993,19 @@ private fun TorrentVlcPlayer(source: String, title: String, onBack: () -> Unit) 
                 if (t >= 0L) positionMs = t
                 if (len > 0L) durationMs = len
                 isPlaying = holder.player.isPlaying
+                if (audioExo != null) {
+                    holder.player.volume = 0
+                    val shouldPlayAudio = isPlaying && !isBuffering
+                    audioExo.playWhenReady = shouldPlayAudio
+                    if (t >= 0L) {
+                        val targetAudio = (t + offsetMs).coerceAtLeast(0L)
+                        if (kotlin.math.abs(audioExo.currentPosition - targetAudio) > 450L) {
+                            audioExo.seekTo(targetAudio)
+                        }
+                    }
+                }
             }
-            delay(500)
+            delay(400)
         }
     }
 
@@ -725,18 +1020,33 @@ private fun TorrentVlcPlayer(source: String, title: String, onBack: () -> Unit) 
         Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) {
-                if (showAudioMenu || showSubtitleMenu) {
-                    showAudioMenu = false
-                    showSubtitleMenu = false
-                } else {
-                    controlsVisible = !controlsVisible
+            .pointerInput(showAudioMenu, showSubtitleMenu) {
+                detectTapGestures(
+                    onTap = {
+                        if (showAudioMenu || showSubtitleMenu) {
+                            showAudioMenu = false
+                            showSubtitleMenu = false
+                        } else {
+                            controlsVisible = !controlsVisible
+                        }
+                    },
+                    onDoubleTap = {
+                        fillMode = !fillMode
+                        zoomScale = 1f
+                        controlsVisible = true
+                    },
+                )
+            }
+            .pointerInput(Unit) {
+                detectTransformGestures { _, _, zoom, _ ->
+                    if (zoom != 1f) {
+                        zoomScale = (zoomScale * zoom).coerceIn(1f, 2.5f)
+                        if (zoomScale > 1.05f) fillMode = false
+                    }
                 }
             },
     ) {
+        val effectiveScale = if (fillMode) 1.24f else zoomScale
         AndroidView(
             factory = { ctx ->
                 VLCVideoLayout(ctx).apply {
@@ -748,7 +1058,12 @@ private fun TorrentVlcPlayer(source: String, title: String, onBack: () -> Unit) 
                     }
                 }
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = effectiveScale
+                    scaleY = effectiveScale
+                },
             onRelease = {
                 if (holder.viewsAttached) {
                     runCatching { holder.player.detachViews() }
@@ -987,6 +1302,31 @@ private fun TorrentVlcPlayer(source: String, title: String, onBack: () -> Unit) 
                         ) {
                             Icon(Icons.Filled.Subtitles, "Legendas", tint = Color.White, modifier = Modifier.size(22.dp))
                         }
+                        Spacer(Modifier.width(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .clickable {
+                                    fillMode = !fillMode
+                                    zoomScale = 1f
+                                }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(Icons.Filled.FitScreen, "Ajustar", tint = Color.White, modifier = Modifier.size(18.dp))
+                            Text(
+                                when {
+                                    zoomScale > 1.04f -> String.format(Locale.US, "%.1fx", zoomScale)
+                                    fillMode -> "Preencher"
+                                    else -> "Ajustar"
+                                },
+                                color = Color.White,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
 
                     Box(
@@ -1046,8 +1386,19 @@ private fun TorrentVlcPlayer(source: String, title: String, onBack: () -> Unit) 
                     }
                 }
 
-                // Bottom seekbar + time + speed
+                // Bottom seekbar + time + speed + optional external audio sync
                 Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    if (hasExternalAudio && audioExo != null) {
+                        ExternalAudioSyncBar(
+                            offsetMs = offsetMs,
+                            onAdjust = { delta ->
+                                offsetMs += delta
+                                val targetAudio = (positionMs + offsetMs).coerceAtLeast(0L)
+                                audioExo.seekTo(targetAudio)
+                            },
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
+                    }
                     val safeDuration = durationMs.coerceAtLeast(1L).toFloat()
                     val displayMs = if (isDraggingSlider) sliderDragMs.toLong() else positionMs
                     Slider(
@@ -1061,6 +1412,7 @@ private fun TorrentVlcPlayer(source: String, title: String, onBack: () -> Unit) 
                             val target = sliderDragMs.toLong()
                             isDraggingSlider = false
                             seekToTimeMs(target)
+                            audioExo?.seekTo((target + offsetMs).coerceAtLeast(0L))
                         },
                         colors = SliderDefaults.colors(
                             thumbColor = Color(0xFFFFA056),
@@ -1086,6 +1438,7 @@ private fun TorrentVlcPlayer(source: String, title: String, onBack: () -> Unit) 
                                 .clickable {
                                     speedIndex = (speedIndex + 1) % speeds.size
                                     runCatching { holder.player.setRate(speeds[speedIndex]) }
+                                    audioExo?.setPlaybackSpeed(speeds[speedIndex])
                                 }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1279,18 +1632,39 @@ private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Uni
                 }
             }
         } else {
+            // Subtle overscan + touch interceptor prevents YouTube native title/pause/logo chrome
             NativeYouTubePlayer(
                 videoId = videoId,
                 muted = muted,
                 paused = paused,
                 loop = false,
                 onError = { err -> embedError = err.name },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = 1.18f
+                        scaleY = 1.18f
+                    },
             )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { controlsVisible = !controlsVisible },
+            )
+            if (paused) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.56f)),
+                )
+            }
         }
 
         AnimatedVisibility(
-            visible = controlsVisible,
+            visible = controlsVisible || paused,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize(),

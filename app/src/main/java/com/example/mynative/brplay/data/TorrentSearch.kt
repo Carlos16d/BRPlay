@@ -14,8 +14,10 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -323,7 +325,8 @@ object TorrentSearch {
         season: Int? = null,
         episode: Int? = null,
         includeSeasonPacks: Boolean = false,
-        formatFilter: String = "all", // "all", "torrent", "direct", "pt"
+        formatFilter: String = "all", // "all", "torrent", "direct", "web", "pt"
+        languageFilter: SearchLanguageFilter = SearchLanguageFilter.ALL,
     ): List<TorrentResult> = withContext(Dispatchers.IO) {
         val cleanQuery = query.trim()
         val cleanImdb = imdbId.trim()
@@ -333,17 +336,50 @@ object TorrentSearch {
         val sPad = season?.let { String.format(Locale.US, "%02d", it) }
         val ePad = episode?.let { String.format(Locale.US, "%02d", it) }
 
+        val effectiveLangFilter = if (formatFilter.equals("pt", true)) SearchLanguageFilter.PT else languageFilter
+
         val collected = coroutineScope {
             val jobs = listOf(
                 // 1A. Torrentio with language=portuguese (EXACT Stremio PT-BR / PT ordering + flags + fileIdx!)
                 async {
                     searchTorrentio(cleanQuery, cleanImdb, isSeries, season, episode, prioritizePt = true)
                 },
-                // 1B. Torrentio default (broad high-seed coverage when browsing "Todos")
+                // 1B. Torrentio default (broad high-seed coverage)
                 async {
                     searchTorrentio(cleanQuery, cleanImdb, isSeries, season, episode, prioritizePt = false)
                 },
-                // 2. AnimeTosho (exact anime episode magnets, sizes, seeds)
+                // 2. Knaben API (aggregates 1337x, TPB, Nyaa, SubsPlease, RARBG)
+                async {
+                    if (cleanQuery.isNotBlank()) {
+                        val q = if (hasTargetEpisode) "$cleanQuery S${sPad}E${ePad}" else cleanQuery
+                        buildList {
+                            addAll(searchKnaben(q, season, episode))
+                            if (effectiveLangFilter == SearchLanguageFilter.PT || effectiveLangFilter == SearchLanguageFilter.ALL) {
+                                addAll(searchKnaben("$cleanQuery dublado", season, episode))
+                            }
+                        }
+                    } else emptyList()
+                },
+                // 3. Nyaa.si RSS (anime / cartoons / dual-audio / high-seed releases)
+                async {
+                    if (cleanQuery.isNotBlank()) {
+                        val q = if (hasTargetEpisode) "$cleanQuery S${sPad}E${ePad}" else cleanQuery
+                        val altQ = if (hasTargetEpisode) "$cleanQuery $ePad" else null
+                        buildList {
+                            addAll(searchNyaaRss(q, season, episode))
+                            if (size < 5 && altQ != null) {
+                                addAll(searchNyaaRss(altQ, season, episode))
+                            }
+                        }
+                    } else emptyList()
+                },
+                // 4. EZTV API (series & cartoons by IMDb ID)
+                async {
+                    if (isSeries && cleanImdb.startsWith("tt")) {
+                        searchEztv(cleanImdb, season, episode)
+                    } else emptyList()
+                },
+                // 5. AnimeTosho (exact anime episode magnets, sizes, seeds)
                 async {
                     if (cleanQuery.isNotBlank()) {
                         val q = if (hasTargetEpisode) "$cleanQuery S${sPad}E${ePad}" else cleanQuery
@@ -356,28 +392,34 @@ object TorrentSearch {
                         }
                     } else emptyList()
                 },
-                // 3. Apibay / TPB (broad movie / series / PT-BR dubbed coverage)
+                // 6. Apibay / TPB (broad movie / series / PT-BR dubbed coverage)
                 async {
                     if (cleanQuery.isNotBlank()) {
                         val queries = if (hasTargetEpisode) {
-                            listOf("$cleanQuery S${sPad}E${ePad}", "$cleanQuery ${season}x${ePad}")
+                            listOf("$cleanQuery S${sPad}E${ePad}", "$cleanQuery ${season}x${ePad}", "$cleanQuery dublado")
                         } else {
                             listOf(cleanQuery, "$cleanQuery dublado")
                         }
                         queries.flatMap { searchApibay(it, season, episode) }
                     } else emptyList()
                 },
-                // 4. YTS public API (movies)
+                // 7. YTS public API (movies)
                 async {
                     if (!isSeries && (cleanImdb.startsWith("tt") || cleanQuery.isNotBlank())) {
                         searchYts(cleanQuery, cleanImdb)
                     } else emptyList()
                 },
-                // 5. Internet Archive (direct MP4 / MKV / WEBM video links)
+                // 8. Internet Archive (direct MP4 / MKV / WEBM video links)
                 async {
                     if (cleanQuery.isNotBlank()) {
                         val q = if (hasTargetEpisode) "$cleanQuery S${sPad}E${ePad}" else cleanQuery
                         searchArchiveOrgDirectVideos(q, season, episode)
+                    } else emptyList()
+                },
+                // 9. PT-BR & EN Streaming Web Sites (animesdigital.org, aniture-pt.com.br, wcoflix.tv)
+                async {
+                    if (cleanQuery.isNotBlank()) {
+                        searchExternalStreamingSites(cleanQuery, isSeries, season, episode)
                     } else emptyList()
                 },
             )
@@ -389,6 +431,7 @@ object TorrentSearch {
         // (and TorrentEngine streams ONLY that exact episode file inside the pack!).
         val filteredByEpisode = if (hasTargetEpisode && season != null && episode != null) {
             collected.filter { r ->
+                if (r.isWebSource) return@filter true
                 val targetName = r.fileName.ifBlank { r.title }
                 val ev = evaluateEpisodeMatch(targetName, season, episode)
                 val hasExactPackTarget = r.fileIdx != null && r.isExactEpisodeMatch
@@ -404,25 +447,39 @@ object TorrentSearch {
         }
 
         val filteredByFormat = when (formatFilter.lowercase()) {
-            "torrent" -> filteredByEpisode.filter { !it.isDirectVideo }
+            "torrent" -> filteredByEpisode.filter { !it.isDirectVideo && !it.isWebSource }
             "direct" -> filteredByEpisode.filter { it.isDirectVideo }
+            "web" -> filteredByEpisode.filter { it.isWebSource }
             "pt" -> filteredByEpisode.filter { it.hasPortuguese }
             else -> filteredByEpisode
         }
 
-        filteredByFormat
+        val filteredByLang = if (effectiveLangFilter == SearchLanguageFilter.ALL) {
+            filteredByFormat
+        } else {
+            filteredByFormat.filter { it.matchesLanguage(effectiveLangFilter) }
+        }
+
+        // Sort: exact episode -> language priority match -> highest SEEDERS first -> non-pack -> quality
+        filteredByLang
             .distinctBy { r ->
                 if (r.infoHash.isNotBlank()) "${r.infoHash}:${r.fileIdx ?: -1}" else r.magnetUri
             }
             .sortedWith(
-                compareByDescending<TorrentResult> { it.hasPortuguese }
-                    .thenByDescending { it.hasExplicitAudioPt }
-                    .thenByDescending { it.isExactEpisodeMatch }
+                compareByDescending<TorrentResult> { if (hasTargetEpisode) it.isExactEpisodeMatch else false }
+                    .thenByDescending {
+                        when (effectiveLangFilter) {
+                            SearchLanguageFilter.ALL -> it.hasPortuguese
+                            else -> it.matchesLanguage(effectiveLangFilter)
+                        }
+                    }
+                    .thenByDescending { if (effectiveLangFilter == SearchLanguageFilter.PT || effectiveLangFilter == SearchLanguageFilter.ALL) it.hasExplicitAudioPt else false }
+                    .thenByDescending { !it.isWebSource }
+                    .thenByDescending { it.seeders }
                     .thenByDescending { !it.isSeasonPack }
                     .thenByDescending { qualityScore(it.quality) }
-                    .thenByDescending { it.seeders }
             )
-            .take(60)
+            .take(80)
     }
 
     private fun searchTorrentio(
@@ -668,5 +725,237 @@ object TorrentSearch {
                 }.getOrNull()
             }
         }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Knaben public JSON API — aggregates 1337x, TPB, Nyaa, SubsPlease, RARBG with seeders & sizes.
+     */
+    private fun searchKnaben(query: String, season: Int?, episode: Int?): List<TorrentResult> {
+        return runCatching {
+            val escaped = query.replace("\\", "\\\\").replace("\"", "\\\"")
+            val payload = """{"search_field":"title","query":"$escaped","order_by":"seeders","order_direction":"desc","from":0,"size":20,"hide_unsafe":true,"hide_xxx":true}"""
+            val bodyReq = payload.toRequestBody("application/json; charset=utf-8".toMediaType())
+            val req = Request.Builder()
+                .url("https://api.knaben.org/v1")
+                .header("User-Agent", "BRPlay/2.0")
+                .post(bodyReq)
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                val hits = root["hits"]?.jsonArray ?: return emptyList()
+                hits.mapNotNull { el ->
+                    val obj = el.jsonObject
+                    val title = obj["title"]?.jsonPrimitive?.content.orEmpty()
+                    val magnet = obj["magnetUrl"]?.jsonPrimitive?.content.orEmpty()
+                    val hash = obj["hash"]?.jsonPrimitive?.content.orEmpty()
+                    if (title.isBlank() || (magnet.isBlank() && hash.isBlank())) return@mapNotNull null
+                    val seeds = obj["seeders"]?.jsonPrimitive?.intOrNull ?: 0
+                    val bytes = obj["bytes"]?.jsonPrimitive?.longOrNull ?: 0L
+                    val origin = obj["tracker"]?.jsonPrimitive?.content.orEmpty().ifBlank { "Knaben" }
+                    val finalMagnet = magnet.ifBlank { buildMagnet(hash, title) }
+                    buildEpisodeAwareResult(
+                        rawTitle = title,
+                        sourceName = "Knaben",
+                        magnetUri = finalMagnet,
+                        infoHash = hash,
+                        size = formatBytes(bytes),
+                        seeders = seeds,
+                        fullText = "$title $origin",
+                        season = season,
+                        episode = episode,
+                        indexer = origin,
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Nyaa.si RSS feed — top public source for anime, cartoons, and dual-audio releases.
+     */
+    private fun searchNyaaRss(query: String, season: Int?, episode: Int?): List<TorrentResult> {
+        return runCatching {
+            val enc = URLEncoder.encode(query, "UTF-8")
+            val req = Request.Builder()
+                .url("https://nyaa.si/?page=rss&q=$enc&c=1_0&f=0&s=seeders&o=desc")
+                .header("User-Agent", "BRPlay/2.0")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                val xml = resp.body?.string().orEmpty()
+                val itemRegex = Regex("<item>([\\s\\S]*?)</item>")
+                val titleRegex = Regex("<title>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</title>")
+                val hashRegex = Regex("<nyaa:infoHash>([A-Fa-f0-9]+)</nyaa:infoHash>")
+                val seedRegex = Regex("<nyaa:seeders>(\\d+)</nyaa:seeders>")
+                val sizeRegex = Regex("<nyaa:size>([^<]+)</nyaa:size>")
+
+                itemRegex.findAll(xml).take(18).mapNotNull { m ->
+                    val block = m.groupValues[1]
+                    val title = titleRegex.find(block)?.groupValues?.getOrNull(1)
+                        ?.replace("&amp;", "&")
+                        ?.replace("&lt;", "<")
+                        ?.replace("&gt;", ">")
+                        ?.replace("&quot;", "\"")
+                        ?.trim().orEmpty()
+                    val hash = hashRegex.find(block)?.groupValues?.getOrNull(1).orEmpty()
+                    if (title.isBlank() || hash.isBlank()) return@mapNotNull null
+                    val seeds = seedRegex.find(block)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                    val size = sizeRegex.find(block)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+                    buildEpisodeAwareResult(
+                        rawTitle = title,
+                        sourceName = "Nyaa.si",
+                        magnetUri = buildMagnet(hash, title),
+                        infoHash = hash,
+                        size = size,
+                        seeders = seeds,
+                        fullText = title,
+                        season = season,
+                        episode = episode,
+                        indexer = "Nyaa.si",
+                    )
+                }.toList()
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * EZTV public API — high-seed TV series and animated series by IMDb ID.
+     */
+    private fun searchEztv(imdbId: String, season: Int?, episode: Int?): List<TorrentResult> {
+        val numericId = imdbId.removePrefix("tt").trim()
+        if (numericId.isBlank() || !numericId.all { it.isDigit() }) return emptyList()
+        return runCatching {
+            val req = Request.Builder()
+                .url("https://eztv.re/api/get-torrents?imdb_id=$numericId&limit=50")
+                .header("User-Agent", "BRPlay/2.0")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                val torrents = root["torrents"]?.jsonArray ?: return emptyList()
+                torrents.mapNotNull { el ->
+                    val obj = el.jsonObject
+                    val title = obj["title"]?.jsonPrimitive?.content.orEmpty()
+                    val magnet = obj["magnet_url"]?.jsonPrimitive?.content.orEmpty()
+                    val hash = obj["hash"]?.jsonPrimitive?.content.orEmpty()
+                    if (title.isBlank() || (magnet.isBlank() && hash.isBlank())) return@mapNotNull null
+                    val seeds = obj["seeds"]?.jsonPrimitive?.intOrNull ?: 0
+                    val bytes = obj["size_bytes"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
+                    val epSeason = obj["season"]?.jsonPrimitive?.content?.toIntOrNull()
+                    val epNum = obj["episode"]?.jsonPrimitive?.content?.toIntOrNull()
+                    if (season != null && episode != null && epSeason != null && epNum != null) {
+                        if (epSeason != season || epNum != episode) return@mapNotNull null
+                    }
+                    buildEpisodeAwareResult(
+                        rawTitle = title,
+                        sourceName = "EZTV",
+                        magnetUri = magnet.ifBlank { buildMagnet(hash, title) },
+                        infoHash = hash,
+                        size = formatBytes(bytes),
+                        seeders = seeds,
+                        fullText = title,
+                        season = season,
+                        episode = episode,
+                        indexer = "EZTV",
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Discovers direct PT-BR dubbed & EN HD streaming page sources (e.g. animesdigital.org,
+     * aniture-pt.com.br, wcoflix.tv) so dubbed cartoons/animes missing from torrent indexers
+     * remain playable directly inside BRPlay's WebSourcePlayer OR usable as a PT-BR audio source.
+     */
+    private fun searchExternalStreamingSites(
+        query: String,
+        isSeries: Boolean,
+        season: Int?,
+        episode: Int?,
+    ): List<TorrentResult> {
+        val slug = query.lowercase(Locale.US)
+            .replace(Regex("[áàâãä]"), "a")
+            .replace(Regex("[éèêë]"), "e")
+            .replace(Regex("[íìîï]"), "i")
+            .replace(Regex("[óòôõö]"), "o")
+            .replace(Regex("[úùûü]"), "u")
+            .replace("ç", "c")
+            .replace(Regex("[^a-z0-9]+"), "-")
+            .trim('-')
+        val enc = URLEncoder.encode(query, "UTF-8")
+        val sNum = season ?: 1
+        val ePad = episode?.let { String.format(Locale.US, "%02d", it) }
+        val results = mutableListOf<TorrentResult>()
+
+        // 1. Aniture-PT (PT-BR Dublado exact episode slug pattern, e.g. /episodios/ben-10-1x01-dublado-online/)
+        val anitureUrl = if (isSeries && episode != null && ePad != null && slug.isNotBlank()) {
+            "https://aniture-pt.com.br/episodios/${slug}-${sNum}x${ePad}-dublado-online/"
+        } else {
+            "https://aniture-pt.com.br/?s=$enc"
+        }
+        val anitureLabel = if (isSeries && episode != null && ePad != null) {
+            "$query ${sNum}x${ePad} Dublado (Aniture-PT)"
+        } else {
+            "$query Dublado — Buscar no Aniture-PT"
+        }
+        results += TorrentResult(
+            title = anitureLabel,
+            quality = "HD",
+            size = "Stream Web",
+            seeders = 50,
+            source = "Aniture-PT",
+            magnetUri = anitureUrl,
+            format = "WEB",
+            indexer = "aniture-pt.com.br",
+            allLanguages = listOf("🇧🇷 Português (BR)"),
+            audioLanguages = listOf("🇧🇷 Português (BR)"),
+            isDubbedTag = true,
+            hasExplicitAudioPt = true,
+            isExactEpisodeMatch = isSeries && episode != null,
+        )
+
+        // 2. AnimesDigital (PT-BR Dublado anime catalog)
+        val adUrl = "https://animesdigital.org/?s=$enc"
+        results += TorrentResult(
+            title = "$query Dublado / Legendado — AnimesDigital",
+            quality = "HD",
+            size = "Stream Web",
+            seeders = 45,
+            source = "AnimesDigital",
+            magnetUri = adUrl,
+            format = "WEB",
+            indexer = "animesdigital.org",
+            allLanguages = listOf("🇧🇷 Português (BR)"),
+            audioLanguages = listOf("🇧🇷 Português (BR)"),
+            isDubbedTag = true,
+            hasExplicitAudioPt = true,
+            isExactEpisodeMatch = false,
+        )
+
+        // 3. WCOFlix (HD English anime & cartoons — great HD video pairing with PT-BR audio!)
+        val wcoUrl = if (slug.isNotBlank()) {
+            "https://www.wcoflix.tv/anime/$slug/?season=all"
+        } else {
+            "https://www.wcoflix.tv/search"
+        }
+        results += TorrentResult(
+            title = "$query (HD Inglês) — WCOFlix",
+            quality = "FHD",
+            size = "Stream Web",
+            seeders = 40,
+            source = "WCOFlix",
+            magnetUri = wcoUrl,
+            format = "WEB",
+            indexer = "wcoflix.tv",
+            allLanguages = listOf("🇬🇧 Inglês"),
+            audioLanguages = listOf("🇬🇧 Inglês"),
+            isDubbedTag = false,
+            hasExplicitAudioPt = false,
+            isExactEpisodeMatch = false,
+        )
+
+        return results
     }
 }

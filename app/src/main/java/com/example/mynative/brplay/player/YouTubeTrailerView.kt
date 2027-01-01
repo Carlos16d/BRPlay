@@ -97,8 +97,14 @@ fun NativeYouTubePlayer(
                     owner?.lifecycle?.addObserver(this)
 
                     // Tune the inner Chromium WebView for reliable inline video compositing
+                    // AND swallow direct WebView touches so YouTube's native chrome/title bar never pops up.
                     findInnerWebView()?.apply {
                         setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        isClickable = false
+                        isLongClickable = false
+                        isFocusable = false
+                        isFocusableInTouchMode = false
+                        setOnTouchListener { _, _ -> true }
                         settings.apply {
                             javaScriptEnabled = true
                             domStorageEnabled = true

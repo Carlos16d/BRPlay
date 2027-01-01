@@ -108,6 +108,8 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.mynative.brplay.data.Episode
 import com.example.mynative.brplay.data.Movie
+import com.example.mynative.brplay.data.PlayRequest
+import com.example.mynative.brplay.data.StreamPreloader
 import com.example.mynative.brplay.data.detectFormatFromText
 import com.example.mynative.brplay.data.detectLanguagesFromText
 import com.example.mynative.brplay.data.detectMediaSource
@@ -152,9 +154,10 @@ fun DetailSheet(
     glassOpacity: Int = 26,
     onDismiss: () -> Unit,
     onSelectRelated: (Movie) -> Unit = {},
-    onPlay: (String, String) -> Unit,
+    onPlay: (PlayRequest) -> Unit,
 ) {
     val palette = LocalBrPlayPalette.current
+    val rootContext = LocalContext.current
 
     var lastMovie by remember { mutableStateOf<Movie?>(null) }
     if (movie != null) lastMovie = movie
@@ -199,6 +202,11 @@ fun DetailSheet(
         val subtitleLangs = remember(currentMovie) { currentMovie.detectedSubtitleLanguages() }
         val trailerSource = remember(currentMovie.trailerUrl) { detectMediaSource(currentMovie.trailerUrl) }
         val mainPlayUrl = remember(currentMovie) { currentMovie.firstPlayableUrl() }
+
+        // Preload artwork + first direct video/audio chunk while user reads the sheet
+        LaunchedEffect(currentMovie.id, currentMovie.title) {
+            StreamPreloader.preloadMovie(rootContext, currentMovie)
+        }
 
         Box(
             modifier = Modifier
@@ -318,8 +326,22 @@ fun DetailSheet(
                             fallbackArt = currentMovie.backdropUrl.ifBlank { currentMovie.imageUrl },
                             sourceLabel = trailerSource.label,
                             sourceDomain = trailerSource.domain,
-                            onOpenFullscreen = { url, title -> onPlay(url, title) },
-                            onOpenMain = { mainPlayUrl?.let { onPlay(it, currentMovie.title) } },
+                            onOpenFullscreen = { url, title ->
+                                onPlay(PlayRequest(url = url, title = title, isTrailer = true))
+                            },
+                            onOpenMain = {
+                                mainPlayUrl?.let {
+                                    onPlay(
+                                        PlayRequest(
+                                            url = it,
+                                            title = currentMovie.title,
+                                            isTrailer = false,
+                                            externalAudioUrl = currentMovie.externalAudioUrl,
+                                            audioOffsetMs = currentMovie.audioOffsetMs,
+                                        )
+                                    )
+                                }
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(228.dp),
@@ -465,7 +487,17 @@ fun DetailSheet(
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(if (palette.isLight) Color(0xFF0F1117) else Color.White)
                                     .clickable(enabled = mainPlayUrl != null) {
-                                        mainPlayUrl?.let { onPlay(it, currentMovie.title) }
+                                        mainPlayUrl?.let {
+                                            onPlay(
+                                                PlayRequest(
+                                                    url = it,
+                                                    title = currentMovie.title,
+                                                    isTrailer = false,
+                                                    externalAudioUrl = currentMovie.externalAudioUrl,
+                                                    audioOffsetMs = currentMovie.audioOffsetMs,
+                                                )
+                                            )
+                                        }
                                     },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
@@ -565,7 +597,15 @@ fun DetailSheet(
                                             .clip(CircleShape)
                                             .background(chipBg)
                                             .border(0.9.dp, chipBorder, CircleShape)
-                                            .clickable { onPlay(currentMovie.trailerUrl, "${currentMovie.title} — Trailer (${trailerSource.label})") },
+                                            .clickable {
+                                                onPlay(
+                                                    PlayRequest(
+                                                        url = currentMovie.trailerUrl,
+                                                        title = "${currentMovie.title} — Trailer (${trailerSource.label})",
+                                                        isTrailer = true,
+                                                    )
+                                                )
+                                            },
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(Icons.Filled.Videocam, "Trailer", tint = Color(0xFFFFA056), modifier = Modifier.size(20.dp))
@@ -724,7 +764,17 @@ fun DetailSheet(
                                                         ?: ep.torrentUrl
                                                         ?: mainPlayUrl
                                                     if (url != null) {
-                                                        onPlay(url, "T${ep.season} E${ep.number} — ${ep.title.ifBlank { "Ep ${ep.number}" }}")
+                                                        val extAudio = ep.externalAudioUrl.ifBlank { currentMovie.externalAudioUrl }
+                                                        val extOffset = if (ep.externalAudioUrl.isNotBlank()) ep.audioOffsetMs else currentMovie.audioOffsetMs
+                                                        onPlay(
+                                                            PlayRequest(
+                                                                url = url,
+                                                                title = "T${ep.season} E${ep.number} — ${ep.title.ifBlank { "Ep ${ep.number}" }}",
+                                                                isTrailer = false,
+                                                                externalAudioUrl = extAudio,
+                                                                audioOffsetMs = extOffset,
+                                                            )
+                                                        )
                                                     }
                                                 },
                                             )
@@ -900,7 +950,8 @@ private fun InlineTrailerHero(
     val canAutoPlayDirect = trailerUrl.isNotBlank() && sourceInfo.isDirectVideo
     val canAutoPlayYouTube = trailerUrl.isNotBlank() && youtubeId != null
 
-    var muted by remember(trailerUrl) { mutableStateOf(true) }
+    // Start trailer WITH audio immediately on open (user explicit requirement)
+    var muted by remember(trailerUrl) { mutableStateOf(false) }
     var paused by remember(trailerUrl) { mutableStateOf(false) }
     var isPlaying by remember(trailerUrl) { mutableStateOf(false) }
     var ytError by remember(trailerUrl) { mutableStateOf<String?>(null) }
@@ -916,7 +967,7 @@ private fun InlineTrailerHero(
         if (!canAutoPlayDirect) null else ExoPlayer.Builder(context).build().apply {
             setMediaItem(MediaItem.fromUri(trailerUrl))
             repeatMode = Player.REPEAT_MODE_ALL
-            volume = 0f
+            volume = 1f
             prepare()
             playWhenReady = true
         }
@@ -931,6 +982,7 @@ private fun InlineTrailerHero(
 
     Box(
         modifier = modifier
+            .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
             .background(Color(0xFF0A0B0F))
             .clickable(enabled = trailerUrl.isBlank()) { onOpenMain() },
     ) {
@@ -957,7 +1009,8 @@ private fun InlineTrailerHero(
                 modifier = Modifier.fillMaxSize(),
             )
         } else if (canAutoPlayYouTube && youtubeId != null && ytError == null) {
-            // 100% visible native android-youtube-player 13.0.0 surface (zero alpha=0f hiding!)
+            // Subtle overscan (1.20x) inside clipped hero box pushes YouTube's title bar,
+            // channel avatar, share link, and corner logo completely out of view!
             key(retryTick) {
                 NativeYouTubePlayer(
                     videoId = youtubeId,
@@ -966,21 +1019,74 @@ private fun InlineTrailerHero(
                     loop = true,
                     onPlayingChange = { playing -> isPlaying = playing },
                     onError = { err -> ytError = err.name },
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = 1.22f
+                            scaleY = 1.22f
+                        },
                 )
             }
         }
 
-        // Cinematic bottom vignette blending hero into modal body
+        // Transparent touch-blocking layer over active trailer so taps ONLY toggle BRPlay
+        // play/pause and NEVER wake up YouTube's own controls or share buttons.
+        if ((canAutoPlayDirect || (canAutoPlayYouTube && ytError == null))) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { paused = !paused },
+            )
+        }
+
+        // Sleek BRPlay frosted pause overlay covers YouTube's native pause screen completely!
+        AnimatedVisibility(
+            visible = paused && (canAutoPlayDirect || (canAutoPlayYouTube && ytError == null)),
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(160)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.58f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { paused = false },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(62.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.22f))
+                        .border(1.2.dp, Color.White.copy(alpha = 0.58f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Filled.PlayArrow,
+                        "Retomar trailer",
+                        tint = Color.White,
+                        modifier = Modifier.size(34.dp),
+                    )
+                }
+            }
+        }
+
+        // Cinematic bottom vignette blending hero into modal body (strong top fade hides edge seams)
         Box(
             Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.42f),
-                        0.28f to Color.Transparent,
-                        0.72f to Color.Black.copy(alpha = 0.16f),
-                        1.0f to Color(0xFF0A0B0F).copy(alpha = 0.90f),
+                        0.0f to Color.Black.copy(alpha = 0.62f),
+                        0.26f to Color.Transparent,
+                        0.72f to Color.Black.copy(alpha = 0.18f),
+                        1.0f to Color(0xFF0A0B0F).copy(alpha = 0.94f),
                     )
                 )
         )

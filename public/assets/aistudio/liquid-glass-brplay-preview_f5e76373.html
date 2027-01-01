@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#050507">
+  <title>BRPlay — Liquid Glass Navigation</title>
+  <link rel="stylesheet" href="https://cdn.cndy.dev/liquid-glass-surfaces/0.1.0-rc.0/glass.css">
+  <style>
+    :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #050507; }
+    #scene { position: fixed; inset: 0; overflow: hidden; isolation: isolate; background: #050507; }
+    #artwork { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .top-copy { position: absolute; z-index: 2; top: max(28px, env(safe-area-inset-top)); left: 22px; right: 22px; pointer-events: none; }
+    .brand { color: #ef233c; font-size: 28px; line-height: 1; font-weight: 900; letter-spacing: -1.3px; text-shadow: 0 4px 18px #0008; }
+    .subline { margin-top: 9px; color: #ffffffa8; font-size: 11px; letter-spacing: 2.4px; font-weight: 750; text-transform: uppercase; }
+    .hint { position: absolute; z-index: 2; left: 0; right: 0; bottom: calc(110px + env(safe-area-inset-bottom)); text-align: center; color: #ffffff88; font-size: 10px; letter-spacing: .6px; pointer-events: none; }
+    #tabs { position: absolute; z-index: 5; left: 0; right: 0; bottom: calc(16px + env(safe-area-inset-bottom)); height: 78px; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+    #tabs .liquid-tabs { pointer-events: auto; }
+    .fallback { position: absolute; z-index: 6; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom)); display: none; align-items: center; justify-content: space-around; width: min(92vw, 360px); height: 72px; border: 1px solid #ffffff70; border-radius: 999px; color: white; background: #ffffff23; backdrop-filter: blur(24px) saturate(1.5); -webkit-backdrop-filter: blur(24px) saturate(1.5); box-shadow: 0 12px 38px #0008, inset 0 1px #ffffff80; }
+    .fallback button { border: 0; background: transparent; color: inherit; display: grid; gap: 3px; justify-items: center; font-family: inherit; font-size: 11px; font-weight: 600; }
+    .fallback button.active { color: #ffa056; }
+    .fallback svg { width: 24px; height: 24px; fill: currentColor; }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+  </style>
+</head>
+<body>
+  <main id="scene" aria-label="Prévia visual da navegação BRPlay">
+    <canvas id="artwork" aria-hidden="true"></canvas>
+    <div class="top-copy">
+      <div class="brand">BRPlay</div>
+      <div class="subline">Seu streaming, do seu jeito</div>
+    </div>
+    <div class="hint" id="hint">Toque ou arraste a lente para trocar de tela</div>
+    <div id="tabs" aria-label="Navegação principal"></div>
+    <nav class="fallback" id="fallback" aria-label="Navegação BRPlay alternativa">
+      <button class="active" data-index="0"><svg viewBox="0 0 24 24"><path d="M3 10.8 12 3l9 7.8v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Início</button>
+      <button data-index="1"><svg viewBox="0 0 24 24"><path d="M3 4a2 2 0 0 1 2-2h5v7H3zm11-2h5a2 2 0 0 1 2 2v5h-7zM3 13h7v9H5a2 2 0 0 1-2-2zm11 0h7v7a2 2 0 0 1-2 2h-5z"/></svg>Novidades</button>
+      <button data-index="2"><svg viewBox="0 0 24 24"><path d="M10.8 3a7.8 7.8 0 1 0 4.8 13.95L21 22l1-1-5.05-5.4A7.8 7.8 0 0 0 10.8 3m0 2a5.8 5.8 0 1 1 0 11.6 5.8 5.8 0 0 1 0-11.6"/></svg>Busca</button>
+      <button data-index="3"><svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8m0 2c-4.2 0-7.5 2.1-7.5 4.7V21h15v-2.3c0-2.6-3.3-4.7-7.5-4.7"/></svg>Perfil</button>
+    </nav>
+  </main>
+
+  <script type="module">
+    const scene = document.querySelector('#scene');
+    const canvas = document.querySelector('#artwork');
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const host = document.querySelector('#tabs');
+    const fallback = document.querySelector('#fallback');
+    const labels = ['Início', 'Novidades', 'Busca', 'Perfil'];
+    let tabs;
+    let createLiquidTabs;
+    let currentWidth = 0;
+    let selected = 0;
+
+    function roundedRect(context, x, y, width, height, radius, fill) {
+      context.beginPath();
+      context.roundRect(x, y, width, height, radius);
+      context.fillStyle = fill;
+      context.fill();
+    }
+
+    // The reference library refracts a canvas snapshot of the content behind the bar.
+    // This canvas is the BRPlay-like sample screen used by the standalone preview.
+    function paintBackdrop(width, height) {
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      const c = ctx;
+      const sx = width / 390;
+      const sy = height / 844;
+      c.setTransform(sx, 0, 0, sy, 0, 0);
+      c.clearRect(0, 0, 390, 844);
+      c.fillStyle = '#050507';
+      c.fillRect(0, 0, 390, 844);
+
+      const ambient = c.createRadialGradient(270, 160, 10, 250, 220, 420);
+      ambient.addColorStop(0, '#4b1726');
+      ambient.addColorStop(.48, '#17101d');
+      ambient.addColorStop(1, '#050507');
+      c.fillStyle = ambient;
+      c.fillRect(0, 0, 390, 844);
+
+      // Main feature artwork, built from gradients and shapes so the file is self-contained.
+      roundedRect(c, 16, 76, 358, 382, 28, '#171019');
+      const hero = c.createLinearGradient(25, 85, 350, 440);
+      hero.addColorStop(0, '#591b29');
+      hero.addColorStop(.42, '#29152a');
+      hero.addColorStop(1, '#090c17');
+      roundedRect(c, 20, 80, 350, 374, 26, hero);
+
+      c.save();
+      c.beginPath(); c.roundRect(20, 80, 350, 374, 26); c.clip();
+      const glow = c.createRadialGradient(258, 190, 20, 258, 190, 210);
+      glow.addColorStop(0, '#eb806d88'); glow.addColorStop(1, '#eb806d00');
+      c.fillStyle = glow; c.fillRect(20, 80, 350, 374);
+      c.fillStyle = '#11101a';
+      c.beginPath(); c.ellipse(275, 188, 110, 180, -.25, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#a74c5d';
+      c.beginPath(); c.ellipse(292, 180, 58, 112, .3, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#e5a28f';
+      c.beginPath(); c.ellipse(281, 160, 38, 51, -.12, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#241722';
+      c.beginPath(); c.moveTo(237, 144); c.quadraticCurveTo(243, 89, 320, 110); c.lineTo(335, 175); c.quadraticCurveTo(298, 143, 237, 144); c.fill();
+      c.fillStyle = '#15131d';
+      c.beginPath(); c.ellipse(118, 266, 98, 160, .12, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#86374c';
+      c.beginPath(); c.moveTo(40, 230); c.quadraticCurveTo(92, 125, 179, 178); c.lineTo(198, 390); c.lineTo(35, 390); c.fill();
+      c.fillStyle = '#f0c2a6';
+      c.beginPath(); c.ellipse(125, 245, 37, 47, -.1, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#15111b';
+      c.beginPath(); c.moveTo(85, 232); c.quadraticCurveTo(75, 176, 146, 192); c.lineTo(165, 250); c.quadraticCurveTo(121, 220, 85, 232); c.fill();
+      c.fillStyle = '#f8f3ee';
+      c.font = '900 35px system-ui'; c.fillText('BRPlay', 34, 128);
+      c.fillStyle = '#ffffffb8';
+      c.font = '600 11px system-ui'; c.fillText('SÉRIES  •  FILMES  •  ANIMAÇÕES', 36, 151);
+      c.restore();
+
+      c.fillStyle = '#ffffff';
+      c.font = '800 24px system-ui';
+      c.fillText('Em destaque', 22, 500);
+      c.fillStyle = '#ffffffa0';
+      c.font = '500 12px system-ui';
+      c.fillText('Histórias para assistir agora', 22, 522);
+
+      const cards = [
+        ['#1a493d', '#b0c56f', 'AVENTURA'],
+        ['#3b244b', '#df8d62', 'SÉRIES'],
+        ['#263d63', '#9b9bd0', 'AÇÃO'],
+        ['#603027', '#e9bd75', 'FILMES'],
+      ];
+      cards.forEach((card, i) => {
+        const x = 22 + i * 91;
+        const g = c.createLinearGradient(x, 530, x + 78, 695);
+        g.addColorStop(0, card[1]); g.addColorStop(1, card[0]);
+        roundedRect(c, x, 542, 80, 142, 13, g);
+        c.save(); c.beginPath(); c.roundRect(x, 542, 80, 142, 13); c.clip();
+        c.fillStyle = '#0b0b10aa';
+        c.beginPath(); c.ellipse(x + 48, 588, 47, 63, -.4, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#ffffff'; c.font = '800 9px system-ui'; c.fillText(card[2], x + 7, 668);
+        c.restore();
+      });
+
+      c.fillStyle = '#ffffff';
+      c.font = '800 22px system-ui';
+      c.fillText('Séries', 22, 738);
+      c.fillStyle = '#ffffff50';
+      c.font = '500 12px system-ui';
+      c.fillText('Continue de onde parou', 22, 758);
+      roundedRect(c, 22, 774, 160, 54, 13, '#25212a');
+      roundedRect(c, 194, 774, 160, 54, 13, '#211f2b');
+      return canvas;
+    }
+
+    const iconPaths = [
+      new Path2D('M11.2 3.4a1.2 1.2 0 0 1 1.6 0l8.2 7.6a1 1 0 0 1-1.4 1.5l-.8-.7v7.1a1.8 1.8 0 0 1-1.8 1.8h-3.2v-5.1h-3.6v5.1H7a1.8 1.8 0 0 1-1.8-1.8v-7.1l-.8.7A1 1 0 1 1 3 11z'),
+      new Path2D('M3 5.5A2.5 2.5 0 0 1 5.5 3h3A2.5 2.5 0 0 1 11 5.5v3A2.5 2.5 0 0 1 8.5 11h-3A2.5 2.5 0 0 1 3 8.5zm10 0A2.5 2.5 0 0 1 15.5 3h3A2.5 2.5 0 0 1 21 5.5v3a2.5 2.5 0 0 1-2.5 2.5h-3A2.5 2.5 0 0 1 13 8.5zM3 15.5A2.5 2.5 0 0 1 5.5 13h3a2.5 2.5 0 0 1 2.5 2.5v3A2.5 2.5 0 0 1 8.5 21h-3A2.5 2.5 0 0 1 3 18.5zm10 0a2.5 2.5 0 0 1 2.5-2.5h3a2.5 2.5 0 0 1 2.5 2.5v3a2.5 2.5 0 0 1-2.5 2.5h-3a2.5 2.5 0 0 1-2.5-2.5z'),
+      new Path2D('M10.4 3a7.4 7.4 0 1 0 4.7 13.1l4.2 4.2a1 1 0 0 0 1.4-1.4l-4.2-4.2A7.4 7.4 0 0 0 10.4 3m0 2a5.4 5.4 0 1 1 0 10.8 5.4 5.4 0 0 1 0-10.8'),
+      new Path2D('M12 12a4.2 4.2 0 1 0 0-8.4 4.2 4.2 0 0 0 0 8.4m0 2c-4.5 0-8 2.3-8 5.1V21h16v-1.9c0-2.8-3.5-5.1-8-5.1'),
+    ];
+
+    function mountTabs() {
+      const width = scene.clientWidth;
+      if (!width) return;
+      const tabWidth = Math.floor(Math.min(width * 0.94 / labels.length, 90));
+      const height = Math.min(72, tabWidth - 3);
+      if (tabWidth < 48 || (width === currentWidth && tabs)) return;
+      currentWidth = width;
+      tabs?.destroy();
+      host.innerHTML = '';
+      try {
+        tabs = createLiquidTabs({
+          host,
+          labels,
+          selected,
+          height,
+          tabWidth,
+          resolution: 1.35,
+          frost: 0.66,
+          accentColor: '#ffa056',
+          theme: 'dark',
+          label: 'Navegação principal BRPlay',
+          drawIcon(context, index, size) {
+            context.save();
+            context.scale(size / 24, size / 24);
+            context.fill(iconPaths[index], 'evenodd');
+            context.restore();
+          },
+          onSelect(index) {
+            selected = index;
+            const names = ['Início', 'Novidades', 'Busca', 'Perfil'];
+            document.querySelector('#hint').textContent = `Aba selecionada: ${names[index]}`;
+          },
+          backdrop: {
+            element: scene,
+            render(w, h) { return paintBackdrop(w, h); },
+          },
+        });
+        fallback.style.display = 'none';
+      } catch (error) {
+        console.warn('Liquid Glass WebGL indisponível; exibindo fallback.', error);
+        host.innerHTML = '';
+        fallback.style.display = 'flex';
+      }
+    }
+
+    fallback.querySelectorAll('button').forEach(button => {
+      button.addEventListener('click', () => {
+        selected = Number(button.dataset.index);
+        fallback.querySelectorAll('button').forEach(item => item.classList.toggle('active', item === button));
+        document.querySelector('#hint').textContent = `Aba selecionada: ${labels[selected]}`;
+      });
+    });
+
+    paintBackdrop(Math.max(1, scene.clientWidth), Math.max(1, scene.clientHeight));
+    try {
+      const liquidGlassModule = await import('https://cdn.cndy.dev/liquid-glass-surfaces/0.1.0-rc.0/glass.min.js');
+      createLiquidTabs = liquidGlassModule.createLiquidTabs;
+      mountTabs();
+      const resizeObserver = new ResizeObserver(() => {
+        const newWidth = scene.clientWidth;
+        if (Math.abs(newWidth - currentWidth) > 2) mountTabs();
+        else tabs?.refresh();
+      });
+      resizeObserver.observe(scene);
+    } catch (error) {
+      console.warn('Não foi possível carregar o módulo Liquid Glass.', error);
+      fallback.style.display = 'flex';
+    }
+  </script>
+</body>
+</html>

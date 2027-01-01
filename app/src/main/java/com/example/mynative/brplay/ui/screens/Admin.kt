@@ -95,6 +95,7 @@ import com.example.mynative.brplay.data.LOGO_POSITIONS
 import com.example.mynative.brplay.data.Movie
 import com.example.mynative.brplay.data.PageDef
 import com.example.mynative.brplay.data.Profile
+import com.example.mynative.brplay.data.SearchLanguageFilter
 import com.example.mynative.brplay.data.Tmdb
 import com.example.mynative.brplay.data.TmdbMediaImages
 import com.example.mynative.brplay.data.TmdbPosterOption
@@ -1935,6 +1936,8 @@ private fun AdminMovieFormView(
     var subtitleUrlList by remember(initial) { mutableStateOf(initial.subtitleUrls) }
     var magnet by remember(initial) { mutableStateOf(initial.magnetUri.orEmpty()) }
     var torrent by remember(initial) { mutableStateOf(initial.torrentUrl.orEmpty()) }
+    var externalAudioUrl by remember(initial) { mutableStateOf(initial.externalAudioUrl) }
+    var audioOffsetMsText by remember(initial) { mutableStateOf(initial.audioOffsetMs.toString()) }
     var dubbed by remember(initial) { mutableStateOf(initial.isDubbed) }
     var subtitled by remember(initial) { mutableStateOf(initial.isSubtitled) }
     var newBadge by remember(initial) { mutableStateOf(initial.isNew) }
@@ -1990,6 +1993,8 @@ private fun AdminMovieFormView(
         subtitleUrls = subtitleUrlList.map { it.trim() }.filter { it.isNotBlank() },
         magnetUri = magnet.trim().ifBlank { null },
         torrentUrl = torrent.trim().ifBlank { null },
+        externalAudioUrl = externalAudioUrl.trim(),
+        audioOffsetMs = audioOffsetMsText.trim().toLongOrNull() ?: 0L,
         episodes = episodes,
         isDubbed = dubbed,
         isSubtitled = subtitled,
@@ -2219,6 +2224,10 @@ private fun AdminMovieFormView(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AdminField(magnet, { magnet = it }, "Magnet link", modifier = Modifier.weight(1f))
                     AdminField(torrent, { torrent = it }, ".torrent", modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AdminField(externalAudioUrl, { externalAudioUrl = it }, "Áudio externo PT-BR (opcional)", modifier = Modifier.weight(1.7f))
+                    AdminField(audioOffsetMsText, { audioOffsetMsText = it }, "Offset ms", modifier = Modifier.weight(0.75f))
                 }
                 Button(
                     onClick = {
@@ -2532,6 +2541,10 @@ private fun EpisodeEditor(
             AdminField(ep.magnetUri.orEmpty(), { onChange(ep.copy(magnetUri = it.trim().ifBlank { null })) }, "Magnet", modifier = Modifier.weight(1f))
             AdminField(ep.torrentUrl.orEmpty(), { onChange(ep.copy(torrentUrl = it.trim().ifBlank { null })) }, ".torrent", modifier = Modifier.weight(1f))
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AdminField(ep.externalAudioUrl, { onChange(ep.copy(externalAudioUrl = it.trim())) }, "Áudio externo PT-BR (opcional)", modifier = Modifier.weight(1.7f))
+            AdminField(ep.audioOffsetMs.toString(), { onChange(ep.copy(audioOffsetMs = it.trim().toLongOrNull() ?: 0L)) }, "Offset ms", modifier = Modifier.weight(0.75f))
+        }
         Button(
             onClick = onSearchTorrents,
             shape = CircleShape,
@@ -2826,6 +2839,7 @@ private fun TorrentSearchSheet(
     val hasTargetEpisode = season != null && episode != null
     var searchTerm by remember(query) { mutableStateOf(query) }
     var formatFilter by remember { mutableStateOf("all") }
+    var languageFilter by remember { mutableStateOf(SearchLanguageFilter.ALL) }
     var includeSeasonPacks by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<TorrentResult>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -2840,11 +2854,12 @@ private fun TorrentSearchSheet(
             episode = episode,
             includeSeasonPacks = includeSeasonPacks,
             formatFilter = formatFilter,
+            languageFilter = languageFilter,
         )
         loading = false
     }
 
-    LaunchedEffect(formatFilter, includeSeasonPacks) { runSearch() }
+    LaunchedEffect(formatFilter, languageFilter, includeSeasonPacks) { runSearch() }
 
     val scope = rememberCoroutineScope()
 
@@ -2868,12 +2883,13 @@ private fun TorrentSearchSheet(
             )
             Text(
                 if (hasTargetEpisode) {
-                    "Português real (🇧🇷/🇵🇹) primeiro • Torrentio, AnimeTosho, TPB e Archive.org"
+                    "Mais seeds primeiro • Torrentio, Knaben, Nyaa.si, EZTV, AnimeTosho, TPB, Archive.org, Aniture-PT, AnimesDigital e WCOFlix"
                 } else {
-                    "Português real (🇧🇷/🇵🇹) primeiro • Magnet, Torrent, MP4, MKV e WebM"
+                    "Mais seeds primeiro • Magnet, Torrent, MP4, MKV, WebM e Sites Dubl./EN"
                 },
                 color = palette.textMid,
-                fontSize = 12.sp,
+                fontSize = 11.5.sp,
+                lineHeight = 15.sp,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 AdminField(searchTerm, { searchTerm = it }, "Título ou IMDb ID", modifier = Modifier.weight(1f))
@@ -2887,13 +2903,13 @@ private fun TorrentSearchSheet(
                 }
             }
 
-            // Filter chips + season-pack toggle
+            // Format filter chips + season-pack toggle
             LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 val filters = listOf(
                     "all" to "Todos",
-                    "pt" to "Português",
                     "torrent" to "Magnet / Torrent",
                     "direct" to "MP4 / MKV",
+                    "web" to "Sites Dubl./EN",
                 )
                 items(filters, key = { it.first }) { (key, label) ->
                     val active = formatFilter == key
@@ -2934,11 +2950,33 @@ private fun TorrentSearchSheet(
                 }
             }
 
+            // Language filter chips (Português BR, Inglês, Japonês, Coreano, Espanhol, Dual/Multi)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(SearchLanguageFilter.entries, key = { it.id }) { langOpt ->
+                    val active = languageFilter == langOpt
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (active) Color(0xFF30D158).copy(alpha = 0.22f) else palette.card)
+                            .border(0.8.dp, if (active) Color(0xFF30D158) else palette.divider, CircleShape)
+                            .clickable { languageFilter = langOpt }
+                            .padding(horizontal = 11.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            langOpt.label,
+                            color = if (active) Color(0xFF5CE67E) else palette.textMid,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+
             if (loading) {
                 Box(Modifier.fillMaxWidth().height(190.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator(color = palette.accent)
-                        Text("Pesquisando em 5 fontes...", color = palette.textMid, fontSize = 13.sp)
+                        Text("Pesquisando em 10+ fontes...", color = palette.textMid, fontSize = 13.sp)
                     }
                 }
             } else if (results.isEmpty()) {
@@ -2988,7 +3026,11 @@ private fun TorrentSearchSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                val fmtColor = if (r.isDirectVideo) Color(0xFF64D2FF) else Color(0xFFFFA056)
+                                val fmtColor = when {
+                                    r.isWebSource -> Color(0xFFBF5AF2)
+                                    r.isDirectVideo -> Color(0xFF64D2FF)
+                                    else -> Color(0xFFFFA056)
+                                }
                                 Box(
                                     Modifier
                                         .clip(RoundedCornerShape(5.dp))
@@ -3057,10 +3099,12 @@ private fun TorrentSearchSheet(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                if (!r.isDirectVideo) {
-                                    Text("👤 ${r.seeders}", color = Color(0xFF30D158), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                if (!r.isDirectVideo && !r.isWebSource) {
+                                    Text("▲ ${r.seeders} seeds", color = Color(0xFF30D158), fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
+                                } else if (r.isWebSource) {
+                                    Text("Stream Web", color = Color(0xFFBF5AF2), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                                 }
-                                if (r.size.isNotBlank()) {
+                                if (r.size.isNotBlank() && !r.isWebSource) {
                                     Text("💾 ${r.size}", color = palette.textMid, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                                 }
                                 if (r.hasMultiAudio) {

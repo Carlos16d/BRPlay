@@ -25,6 +25,8 @@ data class Episode(
     val resolution: String = "FHD",
     val isDubbed: Boolean = false,
     val isSubtitled: Boolean = false,
+    val externalAudioUrl: String = "",
+    val audioOffsetMs: Long = 0L,
 )
 
 @Serializable
@@ -62,6 +64,27 @@ data class Movie(
     val visibleIn: List<String> = emptyList(), // Extra pages where this title also appears
     val logoPosition: String = "bottom_center", // top_left, top_center, center, bottom_left, bottom_center
     val imdbId: String = "",
+    val externalAudioUrl: String = "",
+    val audioOffsetMs: Long = 0L,
+)
+
+@Serializable
+enum class SearchLanguageFilter(val id: String, val label: String) {
+    ALL("all", "Todos"),
+    PT("pt", "Português (BR)"),
+    EN("en", "Inglês"),
+    JA("ja", "Japonês"),
+    KO("ko", "Coreano"),
+    ES("es", "Espanhol"),
+    MULTI("multi", "Dual / Multi"),
+}
+
+data class PlayRequest(
+    val url: String,
+    val title: String,
+    val isTrailer: Boolean = false,
+    val externalAudioUrl: String = "",
+    val audioOffsetMs: Long = 0L,
 )
 
 fun Movie.isVisibleOnPage(target: String): Boolean =
@@ -319,6 +342,7 @@ fun detectLanguagesFromText(text: String): Pair<List<String>, List<String>> {
     val hasIt = Regex("(?i)(\\bita\\b|italian|italiano|🇮🇹)").containsMatchIn(text)
     val hasDe = Regex("(?i)(\\bger\\b|\\bdeu\\b|german|alem[aã]o|🇩🇪)").containsMatchIn(text)
     val hasRu = Regex("(?i)(\\brus\\b|russian|russo|🇷🇺)").containsMatchIn(text)
+    val hasKo = Regex("(?i)(\\bkor\\b|korean|coreano|🇰🇷)").containsMatchIn(text)
 
     // Note: if only subtitle mentions pt (e.g. "multisubs:eng fre por spa"), do NOT mark audio as PT!
     val onlySubsMentionPor = Regex("(?i)multisubs?\\s*[:\\[]?[^\\]]*\\b(por|pt[-_. ]?br)\\b").containsMatchIn(text) &&
@@ -328,6 +352,7 @@ fun detectLanguagesFromText(text: String): Pair<List<String>, List<String>> {
         audio += if (ptBrExplicit) "🇧🇷 Português (BR)" else "🇵🇹 Português"
     }
     if (hasJp) audio += "🇯🇵 Japonês"
+    if (hasKo) audio += "🇰🇷 Coreano"
     if (hasEn) audio += "🇬🇧 Inglês"
     if (hasEs) audio += "🇪🇸 Espanhol"
     if (hasLat) audio += "🇲🇽 Espanhol (Lat.)"
@@ -408,12 +433,26 @@ data class TorrentResult(
     val isSeasonPack: Boolean = false,
 ) {
     val isDirectVideo: Boolean get() = format in setOf("MP4", "MKV", "M3U8", "WEBM", "AVI", "MOV")
+    val isWebSource: Boolean get() = format == "WEB"
     val hasPortuguese: Boolean
         get() = allLanguages.any(::isPortugueseTag) ||
             audioLanguages.any(::isPortugueseTag) ||
             subtitleLanguages.any(::isPortugueseTag) ||
             hasExplicitAudioPt ||
             hasExplicitSubPt
+
+    fun matchesLanguage(filter: SearchLanguageFilter): Boolean {
+        val allText = (allLanguages + audioLanguages + subtitleLanguages + listOf(title, fileName, indexer)).joinToString(" ").lowercase()
+        return when (filter) {
+            SearchLanguageFilter.ALL -> true
+            SearchLanguageFilter.PT -> hasPortuguese
+            SearchLanguageFilter.EN -> "inglês" in allText || "ingles" in allText || "english" in allText || "🇬🇧" in allText || "🇺🇸" in allText || Regex("\\beng\\b").containsMatchIn(allText)
+            SearchLanguageFilter.JA -> "japonês" in allText || "japones" in allText || "japanese" in allText || "🇯🇵" in allText || Regex("\\bjpn?\\b").containsMatchIn(allText)
+            SearchLanguageFilter.KO -> "coreano" in allText || "korean" in allText || "🇰🇷" in allText || Regex("\\bkor\\b").containsMatchIn(allText)
+            SearchLanguageFilter.ES -> "espanhol" in allText || "spanish" in allText || "castellano" in allText || "latino" in allText || "🇪🇸" in allText || "🇲🇽" in allText || Regex("\\bspa\\b").containsMatchIn(allText)
+            SearchLanguageFilter.MULTI -> hasMultiAudio || "dual audio" in allText || "multi audio" in allText || "dual-audio" in allText || audioLanguages.size >= 2
+        }
+    }
 }
 
 data class TmdbDetailedMeta(
