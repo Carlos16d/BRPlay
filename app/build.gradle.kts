@@ -128,6 +128,6 @@ dependencies {
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("org.videolan.android:libvlc-all:3.5.1")
 
-    // Native hardware-accelerated YouTube trailer player (replaces fragile raw WebView iframe)
-    implementation("com.pierfrancescosoffritti.androidyoutubeplayer:core:12.1.1")
+    // Native hardware-accelerated YouTube trailer player (13.0.0 fixes YouTube Referer/Error 152-153 black screen)
+    implementation("com.pierfrancescosoffritti.androidyoutubeplayer:core:13.0.0")
 }

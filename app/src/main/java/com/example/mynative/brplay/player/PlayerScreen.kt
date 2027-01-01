@@ -1231,7 +1231,7 @@ private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Uni
     var paused by remember(videoId) { mutableStateOf(false) }
     var muted by remember(videoId) { mutableStateOf(false) }
     var controlsVisible by remember(videoId) { mutableStateOf(true) }
-    var embedFailed by remember(videoId) { mutableStateOf(false) }
+    var embedError by remember(videoId) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(controlsVisible, paused) {
         if (controlsVisible && !paused) {
@@ -1249,14 +1249,14 @@ private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Uni
                 indication = null,
             ) { controlsVisible = !controlsVisible },
     ) {
-        if (embedFailed) {
+        if (embedError != null) {
             Column(
                 modifier = Modifier.align(Alignment.Center).padding(28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    "Este vídeo restringiu reprodução embutida.",
+                    "Este vídeo restringiu reprodução embutida ($embedError).",
                     color = Color.White,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
@@ -1284,7 +1284,7 @@ private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Uni
                 muted = muted,
                 paused = paused,
                 loop = false,
-                onError = { embedFailed = true },
+                onError = { err -> embedError = err.name },
                 modifier = Modifier.fillMaxSize(),
             )
         }

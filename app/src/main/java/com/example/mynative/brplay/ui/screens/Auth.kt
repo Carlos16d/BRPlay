@@ -6,12 +6,18 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,11 +73,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -405,7 +414,10 @@ fun ProfileEditorSheet(
 }
 
 /**
- * Animated Liquid Glass context menu opened on LONG-PRESS (hold) of any profile tile.
+ * Animated iOS/Netflix Peek & Pop floating context menu opened on LONG-PRESS (hold) of any profile tile.
+ * - Fullscreen dimmed glass veil
+ * - Selected avatar pops forward with spring overshoot & soft glow
+ * - Floating glass action menu staggers in smoothly underneath with Editar / Trocar avatar / Excluir
  */
 @Composable
 fun ProfileContextMenuSheet(
@@ -417,63 +429,249 @@ fun ProfileContextMenuSheet(
     onDismiss: () -> Unit,
 ) {
     val palette = LocalBrPlayPalette.current
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = if (palette.isLight) Color(0xF5FFFFFF) else Color(0xEE18181D),
+    var show by remember { mutableStateOf(false) }
+    val bgAlpha by animateFloatAsState(
+        targetValue = if (show) 1f else 0f,
+        animationSpec = tween(210),
+        label = "ctxBgAlpha",
+    )
+    LaunchedEffect(Unit) { show = true }
+
+    val dismissWithAnim: (() -> Unit) -> Unit = { after ->
+        onDismiss()
+        after()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                if (palette.isLight) Color(0xD8F2F4F8).copy(alpha = bgAlpha * 0.88f)
+                else Color.Black.copy(alpha = bgAlpha * 0.80f)
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss,
+            ),
+        contentAlignment = Alignment.Center,
     ) {
         Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp)
-                .padding(bottom = 28.dp),
+            modifier = Modifier
+                .fillMaxWidth(0.84f)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { /* absorb */ },
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            AvatarTile(
-                avatar = profile.avatar,
-                colorIndex = profile.colorIndex,
-                name = profile.name,
-                size = 84,
-                borderWhite = true,
-            )
-            Text(
-                profile.name,
-                color = palette.textHigh,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.ExtraBold,
-            )
-            Spacer(Modifier.height(4.dp))
+            AnimatedVisibility(
+                visible = show,
+                enter = fadeIn(tween(180)) + scaleIn(
+                    initialScale = 0.72f,
+                    animationSpec = spring(dampingRatio = 0.62f, stiffness = 380f),
+                ),
+                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.82f),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier.shadow(
+                            elevation = 28.dp,
+                            shape = RoundedCornerShape(28.dp),
+                            ambientColor = RedNetflix.copy(alpha = 0.35f),
+                            spotColor = Color.Black.copy(alpha = 0.65f),
+                        ),
+                    ) {
+                        AvatarTile(
+                            avatar = profile.avatar,
+                            colorIndex = profile.colorIndex,
+                            name = profile.name,
+                            size = 132,
+                            borderWhite = true,
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        profile.name,
+                        color = palette.textHigh,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (-0.4).sp,
+                    )
+                }
+            }
 
-            ProfileMenuActionRow(
-                icon = Icons.Filled.Edit,
-                label = "Editar perfil",
-                tint = palette.accent,
-                onClick = {
-                    onDismiss()
-                    onEdit()
-                },
-            )
-            ProfileMenuActionRow(
-                icon = Icons.Filled.Face,
-                label = "Trocar avatar",
-                tint = Color(0xFFFFA056),
-                onClick = {
-                    onDismiss()
-                    onChangeAvatar()
-                },
-            )
-            if (canDelete) {
-                ProfileMenuActionRow(
-                    icon = Icons.Filled.Delete,
-                    label = "Excluir perfil",
-                    tint = Color(0xFFFF453A),
-                    danger = true,
-                    onClick = {
-                        onDismiss()
-                        onDelete()
-                    },
+            AnimatedVisibility(
+                visible = show,
+                enter = fadeIn(tween(220, delayMillis = 60)) +
+                    slideInVertically(
+                        initialOffsetY = { 48 },
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f),
+                    ) +
+                    scaleIn(initialScale = 0.90f, animationSpec = spring(dampingRatio = 0.74f, stiffness = 380f)),
+                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.92f),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(
+                            elevation = 24.dp,
+                            shape = RoundedCornerShape(24.dp),
+                            ambientColor = Color.Black.copy(alpha = 0.45f),
+                            spotColor = Color.Black.copy(alpha = 0.65f),
+                        )
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(
+                            if (palette.isLight) Color(0xF6FFFFFF)
+                            else Color(0xE81A1B22)
+                        )
+                        .border(
+                            width = 0.9.dp,
+                            brush = Brush.verticalGradient(
+                                if (palette.isLight) listOf(Color.White, Color.Black.copy(alpha = 0.10f))
+                                else listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0.08f))
+                            ),
+                            shape = RoundedCornerShape(24.dp),
+                        )
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ProfileMenuActionRow(
+                        icon = Icons.Filled.Edit,
+                        label = "Editar perfil",
+                        tint = palette.accent,
+                        onClick = { dismissWithAnim(onEdit) },
+                    )
+                    ProfileMenuActionRow(
+                        icon = Icons.Filled.Face,
+                        label = "Trocar avatar",
+                        tint = Color(0xFFFFA056),
+                        onClick = { dismissWithAnim(onChangeAvatar) },
+                    )
+                    if (canDelete) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp)
+                                .height(0.6.dp)
+                                .background(palette.divider),
+                        )
+                        ProfileMenuActionRow(
+                            icon = Icons.Filled.Delete,
+                            label = "Excluir perfil",
+                            tint = Color(0xFFFF453A),
+                            danger = true,
+                            onClick = { dismissWithAnim(onDelete) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Animated glass delete confirmation dialog so deleting a profile feels deliberate and alive.
+ */
+@Composable
+fun ProfileDeleteConfirmOverlay(
+    profile: Profile,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val palette = LocalBrPlayPalette.current
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { show = true }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = if (show) 0.72f else 0f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onCancel,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedVisibility(
+            visible = show,
+            enter = fadeIn(tween(180)) + scaleIn(
+                initialScale = 0.80f,
+                animationSpec = spring(dampingRatio = 0.68f, stiffness = 400f),
+            ),
+            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.84f),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth(0.84f)
+                    .shadow(28.dp, RoundedCornerShape(26.dp))
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(if (palette.isLight) Color.White else Color(0xF01B1C24))
+                    .border(
+                        0.9.dp,
+                        if (palette.isLight) Color.Black.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.22f),
+                        RoundedCornerShape(26.dp),
+                    )
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { /* absorb */ }
+                    .padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AvatarTile(
+                    avatar = profile.avatar,
+                    colorIndex = profile.colorIndex,
+                    name = profile.name,
+                    size = 76,
+                    borderWhite = true,
                 )
+                Text(
+                    "Excluir \"${profile.name}\"?",
+                    color = palette.textHigh,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    "Este perfil e seu histórico serão removidos permanentemente.",
+                    color = palette.textMid,
+                    fontSize = 13.5.sp,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 19.sp,
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(CircleShape)
+                            .background(palette.card)
+                            .border(0.9.dp, palette.divider, CircleShape)
+                            .clickable(onClick = onCancel),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Cancelar", color = palette.textHigh, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFFF453A))
+                            .clickable(onClick = onConfirm),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("Excluir", color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
             }
         }
     }
@@ -488,27 +686,33 @@ private fun ProfileMenuActionRow(
     onClick: () -> Unit,
 ) {
     val palette = LocalBrPlayPalette.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 500f),
+        label = "ctxRowScale",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(58.dp)
+            .height(54.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(16.dp))
-            .background(if (danger) Color(0xFFFF453A).copy(alpha = 0.14f) else palette.card)
-            .border(
-                width = 0.9.dp,
-                color = if (danger) Color(0xFFFF453A).copy(alpha = 0.42f) else palette.divider,
-                shape = RoundedCornerShape(16.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 18.dp),
+            .background(if (danger) Color(0xFFFF453A).copy(alpha = 0.14f) else Color.Transparent)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(23.dp))
+        Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
         Text(
             label,
             color = if (danger) Color(0xFFFF453A) else palette.textHigh,
-            fontSize = 16.5.sp,
+            fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
         )
     }
@@ -534,11 +738,26 @@ fun ProfilesScreen(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
+    val haptics = LocalHapticFeedback.current
     var editMode by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<Profile?>(null) }
     var contextMenuProfile by remember { mutableStateOf<Profile?>(null) }
+    var pendingDeleteProfile by remember { mutableStateOf<Profile?>(null) }
+    var deletingId by remember { mutableStateOf<Long?>(null) }
     var creatingNew by remember { mutableStateOf(false) }
     var visible by remember { mutableStateOf(false) }
+
+    // Continuous gentle iOS/Netflix jiggle wobble while in Edit Mode
+    val jiggleTransition = rememberInfiniteTransition(label = "profileJiggle")
+    val jiggleAngle by jiggleTransition.animateFloat(
+        initialValue = -2.2f,
+        targetValue = 2.2f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(145, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "jiggleAngle",
+    )
 
     val tileCenters = remember { mutableStateMapOf<Long, Offset>() }
     var launchingProfile by remember { mutableStateOf<Profile?>(null) }
@@ -560,6 +779,18 @@ fun ProfilesScreen(
         animationSpec = tween(240, easing = FastOutSlowInEasing),
         label = "othersScale",
     )
+
+    val triggerAnimatedDelete: (Long) -> Unit = { id ->
+        if (deletingId == null && profiles.size > 1) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            deletingId = id
+            scope.launch {
+                delay(320)
+                onDeleteProfile(id)
+                deletingId = null
+            }
+        }
+    }
 
     LaunchedEffect(Unit) { visible = true }
 
@@ -696,6 +927,28 @@ fun ProfilesScreen(
                     ) {
                         rowItems.forEachIndexed { colIdx, p ->
                             val idx = rowIdx * 2 + colIdx
+                            val isDeleting = deletingId == p.id
+                            val deleteScale by animateFloatAsState(
+                                targetValue = if (isDeleting) 0.18f else 1f,
+                                animationSpec = tween(300, easing = FastOutSlowInEasing),
+                                label = "delScale_${p.id}",
+                            )
+                            val deleteAlpha by animateFloatAsState(
+                                targetValue = if (isDeleting) 0f else 1f,
+                                animationSpec = tween(260),
+                                label = "delAlpha_${p.id}",
+                            )
+                            val deleteSpin by animateFloatAsState(
+                                targetValue = if (isDeleting) -18f else 0f,
+                                animationSpec = tween(300),
+                                label = "delSpin_${p.id}",
+                            )
+                            val wobbleDeg = if (editMode && !isDeleting) {
+                                if (idx % 2 == 0) jiggleAngle else -jiggleAngle
+                            } else {
+                                0f
+                            }
+
                             AnimatedVisibility(
                                 visible = visible,
                                 enter = fadeIn(tween(300, delayMillis = idx * 65)) +
@@ -706,13 +959,20 @@ fun ProfilesScreen(
                             ) {
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.onGloballyPositioned { coords ->
-                                        val pos = coords.positionInRoot()
-                                        tileCenters[p.id] = Offset(
-                                            pos.x + coords.size.width / 2f,
-                                            pos.y + (baseSizePx / 2f),
-                                        )
-                                    },
+                                    modifier = Modifier
+                                        .graphicsLayer {
+                                            scaleX = deleteScale
+                                            scaleY = deleteScale
+                                            alpha = deleteAlpha
+                                            rotationZ = wobbleDeg + deleteSpin
+                                        }
+                                        .onGloballyPositioned { coords ->
+                                            val pos = coords.positionInRoot()
+                                            tileCenters[p.id] = Offset(
+                                                pos.x + coords.size.width / 2f,
+                                                pos.y + (baseSizePx / 2f),
+                                            )
+                                        },
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         AvatarTile(
@@ -720,8 +980,12 @@ fun ProfilesScreen(
                                             colorIndex = p.colorIndex,
                                             name = p.name,
                                             size = baseSizeDp,
-                                            onLongClick = { contextMenuProfile = p },
+                                            onLongClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                contextMenuProfile = p
+                                            },
                                             onClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 if (editMode) editingProfile = p
                                                 else triggerNetflixLaunch(p)
                                             },
@@ -731,7 +995,7 @@ fun ProfilesScreen(
                                                 Modifier
                                                     .size(baseSizeDp.dp)
                                                     .clip(RoundedCornerShape((baseSizeDp * 0.22f).dp))
-                                                    .background(Color.Black.copy(alpha = 0.52f))
+                                                    .background(Color.Black.copy(alpha = 0.50f))
                                                     .clickable { editingProfile = p },
                                                 contentAlignment = Alignment.Center,
                                             ) {
@@ -744,6 +1008,26 @@ fun ProfilesScreen(
                                                     contentAlignment = Alignment.Center,
                                                 ) {
                                                     Icon(Icons.Filled.Edit, "Editar", tint = Color.White, modifier = Modifier.size(21.dp))
+                                                }
+                                            }
+                                            // Crisp animated delete badge in Edit Mode corner
+                                            if (profiles.size > 1) {
+                                                Box(
+                                                    Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .offset(x = 6.dp, y = (-6).dp)
+                                                        .size(28.dp)
+                                                        .shadow(6.dp, CircleShape)
+                                                        .clip(CircleShape)
+                                                        .background(Color(0xFFFF453A))
+                                                        .border(1.5.dp, Color.White, CircleShape)
+                                                        .clickable {
+                                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            pendingDeleteProfile = p
+                                                        },
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(Icons.Filled.Delete, "Excluir", tint = Color.White, modifier = Modifier.size(14.dp))
                                                 }
                                             }
                                         }
@@ -850,8 +1134,19 @@ fun ProfilesScreen(
             canDelete = profiles.size > 1,
             onEdit = { editingProfile = target },
             onChangeAvatar = { editingProfile = target },
-            onDelete = { onDeleteProfile(target.id) },
+            onDelete = { pendingDeleteProfile = target },
             onDismiss = { contextMenuProfile = null },
+        )
+    }
+
+    pendingDeleteProfile?.let { target ->
+        ProfileDeleteConfirmOverlay(
+            profile = target,
+            onConfirm = {
+                pendingDeleteProfile = null
+                triggerAnimatedDelete(target.id)
+            },
+            onCancel = { pendingDeleteProfile = null },
         )
     }
 
@@ -860,7 +1155,10 @@ fun ProfilesScreen(
             profile = target,
             canDelete = profiles.size > 1,
             onSave = onUpdateProfile,
-            onDelete = onDeleteProfile,
+            onDelete = { id ->
+                editingProfile = null
+                profiles.firstOrNull { it.id == id }?.let { pendingDeleteProfile = it }
+            },
             onDismiss = { editingProfile = null },
         )
     }

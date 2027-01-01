@@ -1,8 +1,12 @@
 package com.example.mynative.brplay.player
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.ContextWrapper
+import android.view.View
 import android.view.ViewGroup
+import android.webkit.WebSettings
+import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,18 +31,35 @@ private tailrec fun Context.findLifecycleOwner(): LifecycleOwner? = when (this) 
     else -> null
 }
 
+private fun View.findInnerWebView(): WebView? {
+    if (this is WebView) return this
+    if (this is ViewGroup) {
+        for (i in 0 until childCount) {
+            getChildAt(i)?.findInnerWebView()?.let { return it }
+        }
+    }
+    return null
+}
+
 /**
- * Native hardware-accelerated YouTube player powered by android-youtube-player (12.1.1).
- * Renders directly at 100% opacity inside Compose AndroidView — never uses hidden alpha=0f
- * WebView layers that freeze video frames while audio keeps playing.
+ * Native YouTube player powered by android-youtube-player 13.0.0.
+ *
+ * Key fixes vs 12.1.1:
+ * - Uses IFramePlayerOptions.Builder(context) which sets ORIGIN = "https://${context.packageName}"
+ *   required by YouTube's Referer/origin policy (prevents Error 152/153 black screen).
+ * - Passes videoId directly into initialize(..., options, videoId) to eliminate load races.
+ * - Enables DOM storage, mixed content, and gestureless autoplay on the underlying WebView.
+ * - Reports exact playback state & error codes so the UI never displays a silent black box.
  */
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun NativeYouTubePlayer(
     videoId: String,
     muted: Boolean,
     paused: Boolean,
     loop: Boolean = true,
-    onError: () -> Unit = {},
+    onPlayingChange: (Boolean) -> Unit = {},
+    onError: (PlayerConstants.PlayerError) -> Unit = {},
     onPlayerReady: (YouTubePlayer) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -48,6 +69,7 @@ fun NativeYouTubePlayer(
     val latestMuted by rememberUpdatedState(muted)
     val latestPaused by rememberUpdatedState(paused)
     val latestLoop by rememberUpdatedState(loop)
+    val latestOnPlaying by rememberUpdatedState(onPlayingChange)
     val latestOnError by rememberUpdatedState(onError)
     val latestOnReady by rememberUpdatedState(onPlayerReady)
 
@@ -63,70 +85,96 @@ fun NativeYouTubePlayer(
 
     key(videoId) {
         AndroidView(
-        factory = { ctx ->
-            val owner = ctx.findLifecycleOwner()
-            lifecycleOwner = owner
-            YouTubePlayerView(ctx).apply {
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                )
-                enableAutomaticInitialization = false
-                owner?.lifecycle?.addObserver(this)
+            factory = { ctx ->
+                val owner = ctx.findLifecycleOwner()
+                lifecycleOwner = owner
+                YouTubePlayerView(ctx).apply {
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                    enableAutomaticInitialization = false
+                    owner?.lifecycle?.addObserver(this)
 
-                val options = IFramePlayerOptions.Builder()
-                    .controls(0)
-                    .rel(0)
-                    .ivLoadPolicy(3)
-                    .ccLoadPolicy(0)
-                    .modestBranding(1)
-                    .fullscreen(0)
-                    .autoplay(1)
-                    .mute(if (latestMuted) 1 else 0)
-                    .origin("https://www.youtube.com")
-                    .build()
+                    // Tune the inner Chromium WebView for reliable inline video compositing
+                    findInnerWebView()?.apply {
+                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            databaseEnabled = true
+                            mediaPlaybackRequiresUserGesture = false
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                            cacheMode = WebSettings.LOAD_DEFAULT
+                        }
+                    }
 
-                initialize(
-                    object : AbstractYouTubePlayerListener() {
-                        override fun onReady(youTubePlayer: YouTubePlayer) {
-                            activePlayer = youTubePlayer
-                            if (latestMuted) youTubePlayer.mute() else youTubePlayer.unMute()
-                            if (latestPaused) {
-                                youTubePlayer.cueVideo(videoId, 0f)
-                            } else {
-                                youTubePlayer.loadVideo(videoId, 0f)
+                    // v13.0.0 Builder(context) automatically assigns origin = "https://${ctx.packageName}"
+                    val options = IFramePlayerOptions.Builder(ctx)
+                        .controls(0)
+                        .rel(0)
+                        .ivLoadPolicy(3)
+                        .ccLoadPolicy(0)
+                        .modestBranding(1)
+                        .fullscreen(0)
+                        .autoplay(if (latestPaused) 0 else 1)
+                        .mute(if (latestMuted) 1 else 0)
+                        .build()
+
+                    initialize(
+                        object : AbstractYouTubePlayerListener() {
+                            override fun onReady(youTubePlayer: YouTubePlayer) {
+                                activePlayer = youTubePlayer
+                                if (latestMuted) youTubePlayer.mute() else youTubePlayer.unMute()
+                                if (latestPaused) {
+                                    youTubePlayer.pause()
+                                } else {
+                                    youTubePlayer.play()
+                                }
+                                latestOnReady(youTubePlayer)
                             }
-                            latestOnReady(youTubePlayer)
-                        }
 
-                        override fun onStateChange(
-                            youTubePlayer: YouTubePlayer,
-                            state: PlayerConstants.PlayerState,
-                        ) {
-                            if (state == PlayerConstants.PlayerState.ENDED && latestLoop && !latestPaused) {
-                                youTubePlayer.seekTo(0f)
-                                youTubePlayer.play()
+                            override fun onStateChange(
+                                youTubePlayer: YouTubePlayer,
+                                state: PlayerConstants.PlayerState,
+                            ) {
+                                when (state) {
+                                    PlayerConstants.PlayerState.PLAYING -> latestOnPlaying(true)
+                                    PlayerConstants.PlayerState.PAUSED -> latestOnPlaying(false)
+                                    PlayerConstants.PlayerState.ENDED -> {
+                                        if (latestLoop && !latestPaused) {
+                                            youTubePlayer.seekTo(0f)
+                                            youTubePlayer.play()
+                                        } else {
+                                            latestOnPlaying(false)
+                                        }
+                                    }
+                                    else -> Unit
+                                }
                             }
-                        }
 
-                        override fun onError(
-                            youTubePlayer: YouTubePlayer,
-                            error: PlayerConstants.PlayerError,
-                        ) {
-                            latestOnError()
-                        }
-                    },
-                    true,
-                    options,
-                )
-            }
-        },
-        modifier = modifier,
-        onRelease = { v ->
-            activePlayer = null
-            lifecycleOwner?.lifecycle?.removeObserver(v)
-            runCatching { v.release() }
-        },
-    )
+                            override fun onError(
+                                youTubePlayer: YouTubePlayer,
+                                error: PlayerConstants.PlayerError,
+                            ) {
+                                latestOnPlaying(false)
+                                latestOnError(error)
+                            }
+                        },
+                        true,
+                        options,
+                        videoId,
+                    )
+                }
+            },
+            modifier = modifier,
+            onRelease = { v ->
+                activePlayer = null
+                lifecycleOwner?.lifecycle?.removeObserver(v)
+                runCatching { v.release() }
+            },
+        )
     }
 }

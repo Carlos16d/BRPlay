@@ -2,10 +2,7 @@ package com.example.mynative.brplay.ui.screens
 
 import android.annotation.SuppressLint
 import android.content.Intent
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -57,22 +54,27 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -301,34 +303,35 @@ fun DetailSheet(
                 val chipBg = if (palette.isLight) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.10f)
                 val chipBorder = if (palette.isLight) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.18f)
 
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    // Edge-to-edge Hero Preview with AUTO-PLAYING Inline Trailer!
-                    InlineTrailerHero(
-                        movie = currentMovie,
-                        trailerUrl = currentMovie.trailerUrl,
-                        fallbackArt = currentMovie.backdropUrl.ifBlank { currentMovie.imageUrl },
-                        sourceLabel = trailerSource.label,
-                        sourceDomain = trailerSource.domain,
-                        onOpenFullscreen = { url, title -> onPlay(url, title) },
-                        onOpenMain = { mainPlayUrl?.let { onPlay(it, currentMovie.title) } },
-                        onDismiss = onDismiss,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(228.dp),
-                    )
-
+                val scrollState = rememberScrollState()
+                Box(modifier = Modifier.fillMaxSize()) {
                     Column(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                            .fillMaxSize()
+                            .verticalScroll(scrollState),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        // Scrollable edge-to-edge Hero Preview (NO longer floats/overlaps buttons when scrolling!)
+                        InlineTrailerHero(
+                            movie = currentMovie,
+                            trailerUrl = currentMovie.trailerUrl,
+                            fallbackArt = currentMovie.backdropUrl.ifBlank { currentMovie.imageUrl },
+                            sourceLabel = trailerSource.label,
+                            sourceDomain = trailerSource.domain,
+                            onOpenFullscreen = { url, title -> onPlay(url, title) },
+                            onOpenMain = { mainPlayUrl?.let { onPlay(it, currentMovie.title) } },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(228.dp),
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
                         // Title
                         Text(
                             text = currentMovie.title,
@@ -500,22 +503,23 @@ fun DetailSheet(
                             }
                         }
 
-                        // Secondary reaction bar: Clean balanced SINGLE row (ZERO ragged wrapping!)
+                        // 60fps.design-grade Netflix Rate row: Curtir / Amei / Não + Trailer / Compartilhar / Baixar
                         Row(
                             horizontalArrangement = Arrangement.SpaceEvenly,
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .graphicsLayer { clip = false },
                         ) {
                             AnimatedReactionButton(
+                                kind = ReactionKind.Like,
                                 filledIcon = Icons.Filled.ThumbUp,
                                 outlinedIcon = Icons.Outlined.ThumbUp,
                                 label = "Curtir",
-                                activeLabel = "Curtido",
                                 active = reaction == "like",
-                                activeColor = Color(0xFF30D158),
-                                secondaryBurstColor = Color(0xFFFFD60A),
-                                tiltPeakDeg = -28f,
-                                tiltRestDeg = -8f,
+                                activeColor = Color(0xFF0091FF),
+                                secondaryBurstColor = Color(0xFF64D2FF),
                                 fgHigh = fgHigh,
                                 chipBg = chipBg,
                                 chipBorder = chipBorder,
@@ -523,15 +527,27 @@ fun DetailSheet(
                             )
 
                             AnimatedReactionButton(
+                                kind = ReactionKind.Love,
+                                filledIcon = Icons.Filled.Favorite,
+                                outlinedIcon = Icons.Outlined.FavoriteBorder,
+                                label = "Amei",
+                                active = reaction == "love",
+                                activeColor = Color(0xFFFF2D55),
+                                secondaryBurstColor = Color(0xFFFFA056),
+                                fgHigh = fgHigh,
+                                chipBg = chipBg,
+                                chipBorder = chipBorder,
+                                onClick = { reaction = if (reaction == "love") null else "love" },
+                            )
+
+                            AnimatedReactionButton(
+                                kind = ReactionKind.Dislike,
                                 filledIcon = Icons.Filled.ThumbDown,
                                 outlinedIcon = Icons.Outlined.ThumbDown,
                                 label = "Não",
-                                activeLabel = "Não",
                                 active = reaction == "dislike",
                                 activeColor = Color(0xFFFF453A),
                                 secondaryBurstColor = Color(0xFFFF9F0A),
-                                tiltPeakDeg = 28f,
-                                tiltRestDeg = 8f,
                                 fgHigh = fgHigh,
                                 chipBg = chipBg,
                                 chipBorder = chipBorder,
@@ -539,55 +555,73 @@ fun DetailSheet(
                             )
 
                             if (currentMovie.trailerUrl.isNotBlank()) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(CircleShape)
-                                        .background(chipBg)
-                                        .border(0.9.dp, chipBorder, CircleShape)
-                                        .clickable { onPlay(currentMovie.trailerUrl, "${currentMovie.title} — Trailer (${trailerSource.label})") },
-                                    contentAlignment = Alignment.Center,
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Icon(Icons.Filled.Videocam, "Trailer", tint = Color(0xFFFFA056), modifier = Modifier.size(20.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(CircleShape)
+                                            .background(chipBg)
+                                            .border(0.9.dp, chipBorder, CircleShape)
+                                            .clickable { onPlay(currentMovie.trailerUrl, "${currentMovie.title} — Trailer (${trailerSource.label})") },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(Icons.Filled.Videocam, "Trailer", tint = Color(0xFFFFA056), modifier = Modifier.size(20.dp))
+                                    }
+                                    Text("Trailer", color = fgMid, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
 
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(chipBg)
-                                    .border(0.9.dp, chipBorder, CircleShape)
-                                    .clickable {
-                                        val shareText = buildString {
-                                            append("Assistindo no BRPlay: ${currentMovie.title}")
-                                            if (currentMovie.year.isNotBlank()) append(" (${currentMovie.year})")
-                                            if (currentMovie.description.isNotBlank()) {
-                                                append("\n\n")
-                                                append(currentMovie.description.take(180))
-                                            }
-                                        }
-                                        val intent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, shareText)
-                                        }
-                                        runCatching { context.startActivity(Intent.createChooser(intent, "Compartilhar")) }
-                                    },
-                                contentAlignment = Alignment.Center,
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Icon(Icons.Filled.Share, "Compartilhar", tint = fgHigh, modifier = Modifier.size(18.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(chipBg)
+                                        .border(0.9.dp, chipBorder, CircleShape)
+                                        .clickable {
+                                            val shareText = buildString {
+                                                append("Assistindo no BRPlay: ${currentMovie.title}")
+                                                if (currentMovie.year.isNotBlank()) append(" (${currentMovie.year})")
+                                                if (currentMovie.description.isNotBlank()) {
+                                                    append("\n\n")
+                                                    append(currentMovie.description.take(180))
+                                                }
+                                            }
+                                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_TEXT, shareText)
+                                            }
+                                            runCatching { context.startActivity(Intent.createChooser(intent, "Compartilhar")) }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Filled.Share, "Compartilhar", tint = fgHigh, modifier = Modifier.size(18.dp))
+                                }
+                                Text("Enviar", color = fgMid, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
                             }
 
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(if (downloadedHint) Color(0xFF0A84FF).copy(alpha = 0.22f) else chipBg)
-                                    .border(0.9.dp, if (downloadedHint) Color(0xFF0A84FF).copy(alpha = 0.6f) else chipBorder, CircleShape)
-                                    .clickable { downloadedHint = !downloadedHint },
-                                contentAlignment = Alignment.Center,
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Icon(Icons.Filled.Download, "Baixar", tint = fgHigh, modifier = Modifier.size(18.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(CircleShape)
+                                        .background(if (downloadedHint) Color(0xFF0A84FF).copy(alpha = 0.22f) else chipBg)
+                                        .border(0.9.dp, if (downloadedHint) Color(0xFF0A84FF).copy(alpha = 0.6f) else chipBorder, CircleShape)
+                                        .clickable { downloadedHint = !downloadedHint },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Filled.Download, "Baixar", tint = fgHigh, modifier = Modifier.size(18.dp))
+                                }
+                                Text("Baixar", color = fgMid, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
 
@@ -817,7 +851,23 @@ fun DetailSheet(
                             }
                         }
 
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(14.dp))
+                        }
+                    }
+
+                    // Compact floating close button stays always accessible while hero scrolls naturally!
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(12.dp)
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.62f))
+                            .border(0.9.dp, Color.White.copy(alpha = 0.34f), CircleShape)
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Filled.Close, "Fechar", tint = Color.White, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -842,7 +892,6 @@ private fun InlineTrailerHero(
     sourceDomain: String,
     onOpenFullscreen: (String, String) -> Unit,
     onOpenMain: () -> Unit,
-    onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -853,7 +902,9 @@ private fun InlineTrailerHero(
 
     var muted by remember(trailerUrl) { mutableStateOf(true) }
     var paused by remember(trailerUrl) { mutableStateOf(false) }
-    var ytFailed by remember(trailerUrl) { mutableStateOf(false) }
+    var isPlaying by remember(trailerUrl) { mutableStateOf(false) }
+    var ytError by remember(trailerUrl) { mutableStateOf<String?>(null) }
+    var retryTick by remember(trailerUrl) { mutableIntStateOf(0) }
 
     val effectiveArt = remember(fallbackArt, youtubeId) {
         fallbackArt.ifBlank {
@@ -905,16 +956,19 @@ private fun InlineTrailerHero(
                 },
                 modifier = Modifier.fillMaxSize(),
             )
-        } else if (canAutoPlayYouTube && youtubeId != null && !ytFailed) {
-            // 100% visible native hardware-accelerated YouTube video surface (NO alpha=0f hiding!)
-            NativeYouTubePlayer(
-                videoId = youtubeId,
-                muted = muted,
-                paused = paused,
-                loop = true,
-                onError = { ytFailed = true },
-                modifier = Modifier.fillMaxSize(),
-            )
+        } else if (canAutoPlayYouTube && youtubeId != null && ytError == null) {
+            // 100% visible native android-youtube-player 13.0.0 surface (zero alpha=0f hiding!)
+            key(retryTick) {
+                NativeYouTubePlayer(
+                    videoId = youtubeId,
+                    muted = muted,
+                    paused = paused,
+                    loop = true,
+                    onPlayingChange = { playing -> isPlaying = playing },
+                    onError = { err -> ytError = err.name },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
 
         // Cinematic bottom vignette blending hero into modal body
@@ -924,16 +978,90 @@ private fun InlineTrailerHero(
                 .background(
                     Brush.verticalGradient(
                         0.0f to Color.Black.copy(alpha = 0.42f),
-                        0.32f to Color.Transparent,
-                        0.72f to Color.Black.copy(alpha = 0.18f),
-                        1.0f to Color(0xFF0A0B0F).copy(alpha = 0.92f),
+                        0.28f to Color.Transparent,
+                        0.72f to Color.Black.copy(alpha = 0.16f),
+                        1.0f to Color(0xFF0A0B0F).copy(alpha = 0.90f),
                     )
                 )
         )
 
-        // Centered Play button only when no inline video is available or embed failed
-        if ((!canAutoPlayDirect && !canAutoPlayYouTube) || ytFailed) {
-            if (!canAutoPlayDirect && !canAutoPlayYouTube && movie.logoUrl.isNotBlank()) {
+        // Subtle loading indicator only while YouTube is connecting (never hides video frames!)
+        if (canAutoPlayYouTube && ytError == null && !isPlaying && !paused) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(12.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.56f))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                CircularProgressIndicator(
+                    color = Color(0xFFFFA056),
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(12.dp),
+                )
+                Text("Carregando trailer...", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        // Honest error fallback over backdrop (never a dead black rectangle!)
+        if (ytError != null && youtubeId != null) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    "Embed bloqueado pelo YouTube ($ytError)",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.18f))
+                            .border(0.9.dp, Color.White.copy(alpha = 0.36f), CircleShape)
+                            .clickable {
+                                ytError = null
+                                retryTick++
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(Icons.Filled.Refresh, null, tint = Color.White, modifier = Modifier.size(14.dp))
+                        Text("Tentar", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFFFF3B30))
+                            .clickable {
+                                paused = true
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$youtubeId"))
+                                    )
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(15.dp))
+                        Text("Abrir no YouTube", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        } else if (!canAutoPlayDirect && !canAutoPlayYouTube) {
+            if (movie.logoUrl.isNotBlank()) {
                 AsyncImage(
                     model = movie.logoUrl,
                     contentDescription = movie.title,
@@ -952,14 +1080,7 @@ private fun InlineTrailerHero(
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.56f))
                     .border(1.5.dp, Color.White.copy(alpha = 0.92f), CircleShape)
-                    .clickable {
-                        if (canAutoPlayYouTube && trailerUrl.isNotBlank()) {
-                            paused = true
-                            onOpenFullscreen(trailerUrl, "${movie.title} — Trailer ($sourceLabel)")
-                        } else {
-                            onOpenMain()
-                        }
-                    },
+                    .clickable { onOpenMain() },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Filled.PlayArrow, "Assistir", tint = Color.White, modifier = Modifier.size(32.dp))
@@ -983,7 +1104,13 @@ private fun InlineTrailerHero(
                     Modifier
                         .size(7.dp)
                         .clip(CircleShape)
-                        .background(if (paused) Color.Gray else Color(0xFFFF3B30))
+                        .background(
+                            when {
+                                ytError != null -> Color(0xFFFF9F0A)
+                                paused -> Color.Gray
+                                else -> Color(0xFFFF3B30)
+                            }
+                        )
                 )
                 Text(
                     text = "TRAILER • $sourceLabel",
@@ -993,21 +1120,6 @@ private fun InlineTrailerHero(
                     letterSpacing = 0.3.sp,
                 )
             }
-        }
-
-        // Top-right close button
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(12.dp)
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.58f))
-                .border(0.9.dp, Color.White.copy(alpha = 0.34f), CircleShape)
-                .clickable(onClick = onDismiss),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Filled.Close, "Fechar", tint = Color.White, modifier = Modifier.size(18.dp))
         }
 
         // Bottom-right custom BRPlay trailer controls (NO YouTube chrome!)
@@ -1217,178 +1329,259 @@ private fun MiniMetaPill(label: String, tint: Color) {
     }
 }
 
+private enum class ReactionKind { Like, Love, Dislike }
+
 /**
- * Pro-grade Netflix / YouTube inspired reaction button:
- * - Haptic tap pulse
- * - Dramatic spring overshoot bounce + directional thumb tilt
- * - Double expanding shockwave halo rings
- * - 12-particle confetti + 4-point star sparkle burst
- * - Smooth animated outlined -> filled icon morph + glowing pill label
+ * 60fps.design-grade Netflix / YouTube Shorts / X inspired reaction micro-interaction:
+ * - Like (Curtir): YouTube Shorts upward pop kick + elastic whip + dual shockwave + arcing confetti & sparkles
+ * - Love (Amei): Netflix double-heartbeat pulse + crimson halo + rising mini-hearts & gold stars
+ * - Dislike (Não): crisp downward dip + tactile shake + subtle ripple
+ * Renders burst canvas UNCLIPPED outside button bounds!
  */
 @Composable
 private fun AnimatedReactionButton(
+    kind: ReactionKind,
     filledIcon: ImageVector,
     outlinedIcon: ImageVector,
     label: String,
-    activeLabel: String,
     active: Boolean,
     activeColor: Color,
     secondaryBurstColor: Color,
-    tiltPeakDeg: Float,
-    tiltRestDeg: Float,
     fgHigh: Color,
     chipBg: Color,
     chipBorder: Color,
     onClick: () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
-    val burstProgress = remember { Animatable(1f) }
+    val burst = remember { Animatable(1f) }
     val scale = remember { Animatable(1f) }
     val rotation = remember { Animatable(0f) }
-    val pillBg by animateColorAsState(
+    val offsetY = remember { Animatable(0f) }
+
+    val circleBg by animateColorAsState(
         targetValue = if (active) activeColor.copy(alpha = 0.22f) else chipBg,
-        animationSpec = tween(240),
-        label = "reactionBg",
-    )
-    val pillBorder by animateColorAsState(
-        targetValue = if (active) activeColor.copy(alpha = 0.85f) else chipBorder,
-        animationSpec = tween(240),
-        label = "reactionBorder",
-    )
-    val contentTint by animateColorAsState(
-        targetValue = if (active) activeColor else fgHigh,
         animationSpec = tween(220),
-        label = "reactionTint",
+        label = "reactBg",
+    )
+    val circleBorder by animateColorAsState(
+        targetValue = if (active) activeColor.copy(alpha = 0.90f) else chipBorder,
+        animationSpec = tween(220),
+        label = "reactBorder",
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (active) activeColor else fgHigh,
+        animationSpec = tween(200),
+        label = "reactTint",
     )
 
     LaunchedEffect(active) {
         if (active) {
-            burstProgress.snapTo(0f)
-            scale.snapTo(0.65f)
-            rotation.snapTo(tiltPeakDeg)
-            scale.animateTo(1.38f, spring(dampingRatio = 0.34f, stiffness = 560f))
-            scale.animateTo(1f, spring(dampingRatio = 0.48f, stiffness = 360f))
-        } else {
-            scale.animateTo(1f, spring(dampingRatio = 0.70f, stiffness = 460f))
-            rotation.animateTo(0f, spring(dampingRatio = 0.65f, stiffness = 420f))
-        }
-    }
-    LaunchedEffect(active) {
-        if (active) {
-            rotation.animateTo(tiltRestDeg, spring(dampingRatio = 0.32f, stiffness = 280f))
-        }
-    }
-    LaunchedEffect(active) {
-        if (active) {
-            burstProgress.animateTo(1f, tween(620, easing = FastOutSlowInEasing))
-        }
-    }
-
-    Box(contentAlignment = Alignment.Center) {
-        if (burstProgress.value < 0.99f && active) {
-            Canvas(modifier = Modifier.size(96.dp)) {
-                val p = burstProgress.value
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val maxR = size.minDimension * 0.48f
-                val ringAlpha = (1f - p).coerceIn(0f, 1f)
-
-                // Outer primary shockwave ring
-                drawCircle(
-                    color = activeColor.copy(alpha = ringAlpha * 0.65f),
-                    radius = maxR * (0.34f + p * 0.66f),
-                    center = Offset(cx, cy),
-                    style = Stroke(width = (4f * (1f - p)).coerceAtLeast(0.6f)),
-                )
-                // Inner secondary shockwave ring
-                if (p > 0.08f) {
-                    val p2 = ((p - 0.08f) / 0.92f).coerceIn(0f, 1f)
-                    drawCircle(
-                        color = secondaryBurstColor.copy(alpha = (1f - p2) * 0.55f),
-                        radius = maxR * (0.28f + p2 * 0.52f),
-                        center = Offset(cx, cy),
-                        style = Stroke(width = (2.8f * (1f - p2)).coerceAtLeast(0.4f)),
-                    )
+            burst.snapTo(0f)
+            when (kind) {
+                ReactionKind.Like -> {
+                    scale.snapTo(0.62f)
+                    rotation.snapTo(-28f)
+                    offsetY.snapTo(6f)
+                    scale.animateTo(1.42f, spring(dampingRatio = 0.34f, stiffness = 580f))
+                    scale.animateTo(1f, spring(dampingRatio = 0.52f, stiffness = 360f))
                 }
+                ReactionKind.Love -> {
+                    // Authentic double-heartbeat pulse!
+                    scale.snapTo(0.58f)
+                    scale.animateTo(1.48f, spring(dampingRatio = 0.32f, stiffness = 600f))
+                    scale.animateTo(1.06f, tween(90))
+                    scale.animateTo(1.34f, spring(dampingRatio = 0.36f, stiffness = 520f))
+                    scale.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 360f))
+                }
+                ReactionKind.Dislike -> {
+                    scale.snapTo(0.76f)
+                    offsetY.snapTo(-4f)
+                    rotation.snapTo(24f)
+                    scale.animateTo(1.22f, spring(dampingRatio = 0.44f, stiffness = 500f))
+                    scale.animateTo(1f, spring(dampingRatio = 0.58f, stiffness = 380f))
+                }
+            }
+        } else {
+            scale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 460f))
+            rotation.animateTo(0f, spring(dampingRatio = 0.68f, stiffness = 420f))
+            offsetY.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 420f))
+        }
+    }
+    LaunchedEffect(active) {
+        if (active) {
+            when (kind) {
+                ReactionKind.Like -> {
+                    offsetY.animateTo(-14f, tween(130, easing = FastOutSlowInEasing))
+                    offsetY.animateTo(0f, spring(dampingRatio = 0.42f, stiffness = 340f))
+                }
+                ReactionKind.Love -> {
+                    offsetY.animateTo(-10f, tween(160, easing = FastOutSlowInEasing))
+                    offsetY.animateTo(0f, spring(dampingRatio = 0.48f, stiffness = 320f))
+                }
+                ReactionKind.Dislike -> {
+                    offsetY.animateTo(9f, tween(120, easing = FastOutSlowInEasing))
+                    offsetY.animateTo(0f, spring(dampingRatio = 0.50f, stiffness = 360f))
+                }
+            }
+        }
+    }
+    LaunchedEffect(active) {
+        if (active) {
+            when (kind) {
+                ReactionKind.Like -> rotation.animateTo(0f, spring(dampingRatio = 0.30f, stiffness = 290f))
+                ReactionKind.Dislike -> {
+                    rotation.animateTo(-16f, tween(90))
+                    rotation.animateTo(10f, tween(90))
+                    rotation.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 380f))
+                }
+                ReactionKind.Love -> rotation.snapTo(0f)
+            }
+        }
+    }
+    LaunchedEffect(active) {
+        if (active) {
+            burst.animateTo(1f, tween(760, easing = FastOutSlowInEasing))
+        }
+    }
 
-                // 12 radial confetti dots + 4-point star sparkles
-                val count = 12
-                for (i in 0 until count) {
-                    val angle = (i * (360f / count) + (if (i % 2 == 0) 0f else 12f)) * (PI / 180.0)
-                    val speedFactor = if (i % 2 == 0) 1.0f else 0.78f
-                    val dist = maxR * (0.34f + p * 0.64f * speedFactor)
-                    val px = cx + (cos(angle) * dist).toFloat()
-                    val py = cy + (sin(angle) * dist).toFloat()
-                    val col = if (i % 3 == 0) secondaryBurstColor else activeColor
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.graphicsLayer { clip = false },
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(44.dp)
+                .graphicsLayer { clip = false },
+        ) {
+            // Unclipped floating burst canvas (radiates beautifully past the button bounds!)
+            if (burst.value < 0.99f && active) {
+                Canvas(
+                    modifier = Modifier
+                        .size(124.dp)
+                        .graphicsLayer { clip = false },
+                ) {
+                    val p = burst.value
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val maxR = size.minDimension * 0.48f
+                    val alphaFade = ((1f - p) * (1f - p * 0.3f)).coerceIn(0f, 1f)
 
-                    if (i % 2 == 0) {
-                        // Crisp 4-point sparkle star
-                        val sr = (6.5f * (1f - p * 0.6f)).coerceAtLeast(1.4f)
-                        val star = Path().apply {
-                            moveTo(px, py - sr)
-                            lineTo(px + sr * 0.34f, py - sr * 0.34f)
-                            lineTo(px + sr, py)
-                            lineTo(px + sr * 0.34f, py + sr * 0.34f)
-                            lineTo(px, py + sr)
-                            lineTo(px - sr * 0.34f, py + sr * 0.34f)
-                            lineTo(px - sr, py)
-                            lineTo(px - sr * 0.34f, py - sr * 0.34f)
-                            close()
-                        }
-                        drawPath(path = star, color = col.copy(alpha = ringAlpha))
-                    } else {
+                    // Outer shockwave halo
+                    drawCircle(
+                        color = activeColor.copy(alpha = alphaFade * 0.72f),
+                        radius = maxR * (0.28f + p * 0.62f),
+                        center = Offset(cx, cy),
+                        style = Stroke(width = (5.2f * (1f - p)).coerceAtLeast(0.6f)),
+                    )
+                    // Inner staggered glowing ring
+                    if (p > 0.08f) {
+                        val p2 = ((p - 0.08f) / 0.92f).coerceIn(0f, 1f)
                         drawCircle(
-                            color = col.copy(alpha = ringAlpha),
-                            radius = (4.8f * (1f - p * 0.62f)).coerceAtLeast(1.1f),
-                            center = Offset(px, py),
+                            color = secondaryBurstColor.copy(alpha = (1f - p2) * 0.58f),
+                            radius = maxR * (0.20f + p2 * 0.50f),
+                            center = Offset(cx, cy),
+                            style = Stroke(width = (3.2f * (1f - p2)).coerceAtLeast(0.4f)),
                         )
+                    }
+
+                    val count = if (kind == ReactionKind.Dislike) 8 else 14
+                    for (i in 0 until count) {
+                        val baseAngle = (i * (360f / count) + (if (i % 2 == 0) 0f else 14f)) * (PI / 180.0)
+                        val speed = if (i % 3 == 0) 1.0f else if (i % 2 == 0) 0.86f else 0.70f
+                        val dist = maxR * (0.30f + p * 0.66f * speed)
+                        val gravityY = when (kind) {
+                            ReactionKind.Love -> -p * p * 18f // hearts gently float UP
+                            ReactionKind.Like -> -p * 12f + p * p * 14f // confetti arcs up then drops
+                            ReactionKind.Dislike -> p * p * 14f
+                        }
+                        val px = cx + (cos(baseAngle) * dist).toFloat()
+                        val py = cy + (sin(baseAngle) * dist).toFloat() + gravityY
+                        val col = when {
+                            i % 3 == 0 -> secondaryBurstColor
+                            i % 4 == 0 -> Color.White
+                            else -> activeColor
+                        }
+
+                        if (kind == ReactionKind.Love && i % 3 == 0) {
+                            // Tiny floating heart particle
+                            val hs = (5.8f * (1f - p * 0.52f)).coerceAtLeast(1.4f)
+                            val hp = Path().apply {
+                                moveTo(px, py + hs * 0.6f)
+                                cubicTo(px - hs * 1.1f, py - hs * 0.1f, px - hs * 0.65f, py - hs * 1.05f, px, py - hs * 0.4f)
+                                cubicTo(px + hs * 0.65f, py - hs * 1.05f, px + hs * 1.1f, py - hs * 0.1f, px, py + hs * 0.6f)
+                                close()
+                            }
+                            drawPath(path = hp, color = col.copy(alpha = alphaFade))
+                        } else if (i % 2 == 0 && kind != ReactionKind.Dislike) {
+                            // Crisp 4-point star sparkle
+                            val sr = (7.2f * (1f - p * 0.56f)).coerceAtLeast(1.4f)
+                            val star = Path().apply {
+                                moveTo(px, py - sr)
+                                lineTo(px + sr * 0.30f, py - sr * 0.30f)
+                                lineTo(px + sr, py)
+                                lineTo(px + sr * 0.30f, py + sr * 0.30f)
+                                lineTo(px, py + sr)
+                                lineTo(px - sr * 0.30f, py + sr * 0.30f)
+                                lineTo(px - sr, py)
+                                lineTo(px - sr * 0.30f, py - sr * 0.30f)
+                                close()
+                            }
+                            drawPath(path = star, color = col.copy(alpha = alphaFade))
+                        } else {
+                            drawCircle(
+                                color = col.copy(alpha = alphaFade),
+                                radius = (4.8f * (1f - p * 0.58f)).coerceAtLeast(1.1f),
+                                center = Offset(px, py),
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        Row(
-            modifier = Modifier
-                .height(42.dp)
-                .clip(CircleShape)
-                .background(pillBg)
-                .border(1.dp, pillBorder, CircleShape)
-                .clickable {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onClick()
-                }
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                imageVector = if (active) filledIcon else outlinedIcon,
-                contentDescription = label,
-                tint = contentTint,
+            Box(
                 modifier = Modifier
-                    .size(20.dp)
-                    .graphicsLayer {
-                        scaleX = scale.value
-                        scaleY = scale.value
-                        rotationZ = rotation.value
+                    .size(44.dp)
+                    .shadow(
+                        elevation = if (active) 12.dp else 0.dp,
+                        shape = CircleShape,
+                        ambientColor = activeColor.copy(alpha = 0.55f),
+                        spotColor = activeColor.copy(alpha = 0.65f),
+                    )
+                    .clip(CircleShape)
+                    .background(circleBg)
+                    .border(1.dp, circleBorder, CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onClick()
                     },
-            )
-            AnimatedContent(
-                targetState = if (active) activeLabel else label,
-                transitionSpec = {
-                    (fadeIn(tween(180)) + scaleIn(initialScale = 0.84f)) togetherWith
-                        (fadeOut(tween(120)) + scaleOut(targetScale = 0.88f))
-                },
-                label = "reactionText",
-            ) { txt ->
-                Text(
-                    text = txt,
-                    color = contentTint,
-                    fontSize = 12.5.sp,
-                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.Bold,
-                    maxLines = 1,
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (active) filledIcon else outlinedIcon,
+                    contentDescription = label,
+                    tint = iconTint,
+                    modifier = Modifier
+                        .size(21.dp)
+                        .graphicsLayer {
+                            scaleX = scale.value
+                            scaleY = scale.value
+                            rotationZ = rotation.value
+                            translationY = offsetY.value
+                        },
                 )
             }
         }
+        Text(
+            text = label,
+            color = if (active) activeColor else fgHigh.copy(alpha = 0.72f),
+            fontSize = 10.5.sp,
+            fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
+            maxLines = 1,
+        )
     }
 }

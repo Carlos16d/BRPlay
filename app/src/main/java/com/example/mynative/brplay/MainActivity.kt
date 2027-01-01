@@ -260,37 +260,37 @@ private fun AppRoot() {
                         val centerX = rootW / 2f
                         val centerY = rootH / 2f - with(density) { 18.dp.toPx() }
 
-                        // Phase 1: Pop smoothly to center with Netflix glow & spinner underneath
-                        launch { flightDim.animateTo(1f, tween(220)) }
-                        launch { flightX.animateTo(centerX, spring(dampingRatio = 0.78f, stiffness = 290f)) }
-                        launch { flightY.animateTo(centerY, spring(dampingRatio = 0.78f, stiffness = 290f)) }
-                        flightScale.animateTo(1.48f, spring(dampingRatio = 0.72f, stiffness = 320f))
+                        // Phase 1: Authentic Netflix pop straight to exact center with glowing radial aura + spinner BELOW
+                        launch { flightDim.animateTo(1f, tween(210)) }
+                        launch { flightX.animateTo(centerX, spring(dampingRatio = 0.74f, stiffness = 310f)) }
+                        launch { flightY.animateTo(centerY, spring(dampingRatio = 0.74f, stiffness = 310f)) }
+                        flightScale.animateTo(1.52f, spring(dampingRatio = 0.68f, stiffness = 300f))
 
-                        // Switch route to Home UNDERNEATH so DockBar measures its exact Perfil avatar coordinates!
+                        // Mount Home underneath while keeping the avatar centered with its Netflix spinner
                         route = Route.Main
-                        delay(260)
+                        delay(460)
 
-                        // Phase 2: Swoop directly into the exact measured coordinates of DockBar's Perfil slot!
+                        // Phase 2: Smooth swoop straight into the exact measured DockBar Perfil slot!
                         flightPhase = 2
-                        val fallbackDockW = (rootW * 0.92f).coerceAtMost(with(density) { 368.dp.toPx() })
+                        val fallbackDockW = (rootW * 0.88f).coerceAtMost(with(density) { 348.dp.toPx() })
                         val fallbackLeft = (rootW - fallbackDockW) / 2f
-                        val targetSizePx = if (dockAvatarSizePx > 1f) dockAvatarSizePx else with(density) { 27.dp.toPx() }
+                        val targetSizePx = if (dockAvatarSizePx > 1f) dockAvatarSizePx else with(density) { 24.dp.toPx() }
                         val targetCenter = dockAvatarTopLeft?.let {
                             Offset(it.x + targetSizePx / 2f, it.y + targetSizePx / 2f)
                         } ?: Offset(
                             fallbackLeft + fallbackDockW * 0.875f,
-                            rootH - with(density) { 64.dp.toPx() },
+                            rootH - with(density) { 50.dp.toPx() },
                         )
                         val targetScale = (targetSizePx / baseSizePx).coerceIn(0.18f, 0.34f)
 
-                        launch { flightDim.animateTo(0f, tween(420, easing = LinearEasing)) }
-                        launch { flightX.animateTo(targetCenter.x, tween(520, easing = FastOutSlowInEasing)) }
-                        launch { flightY.animateTo(targetCenter.y, tween(520, easing = FastOutSlowInEasing)) }
-                        flightScale.animateTo(targetScale, tween(520, easing = FastOutSlowInEasing))
+                        launch { flightDim.animateTo(0f, tween(460, easing = FastOutSlowInEasing)) }
+                        launch { flightX.animateTo(targetCenter.x, spring(dampingRatio = 0.86f, stiffness = 260f)) }
+                        launch { flightY.animateTo(targetCenter.y, spring(dampingRatio = 0.86f, stiffness = 260f)) }
+                        flightScale.animateTo(targetScale, spring(dampingRatio = 0.86f, stiffness = 260f))
 
-                        // Touchdown: seamlessly reveal real dock avatar right underneath, then fade overlay
+                        // Seamless handoff to real DockBar avatar underneath
                         hideDockAvatarDuringFlight = false
-                        flightAlpha.animateTo(0f, tween(120))
+                        flightAlpha.animateTo(0f, tween(110))
                         flightPhase = 0
                         flight = null
                     }
@@ -520,19 +520,26 @@ private fun AppRoot() {
                             borderWhite = true,
                         )
                     }
+                    // Spinner anchored directly BELOW the zoomed avatar (never floats separately!)
+                    val spinnerSizePx = with(density) { 36.dp.toPx() }
+                    val belowOffsetPx = activeFlight.baseSizePx * flightScale.value * 0.5f + with(density) { 26.dp.toPx() }
                     AnimatedVisibility(
                         visible = flightPhase == 1,
-                        enter = fadeIn(tween(200, delayMillis = 100)),
-                        exit = fadeOut(tween(150)),
+                        enter = fadeIn(tween(220, delayMillis = 120)) + scaleIn(initialScale = 0.7f),
+                        exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.7f),
                         modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(top = 248.dp),
+                            .offset {
+                                IntOffset(
+                                    (flightX.value - spinnerSizePx / 2f).roundToInt(),
+                                    (flightY.value + belowOffsetPx).roundToInt(),
+                                )
+                            },
                     ) {
                         CircularProgressIndicator(
                             color = RedNetflix,
-                            trackColor = palette.divider,
-                            strokeWidth = 3.2.dp,
-                            modifier = Modifier.size(34.dp),
+                            trackColor = Color.White.copy(alpha = 0.14f),
+                            strokeWidth = 3.4.dp,
+                            modifier = Modifier.size(36.dp),
                         )
                     }
                 }

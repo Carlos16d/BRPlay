@@ -154,24 +154,22 @@ half4 main(float2 fragCoord) {
     half sB = content.eval(uvB).b;
     half3 rgb = half3(sR, sG.g, sB);
 
-    // Optical saturation boost matching iOS Liquid Glass vibrancy
+    // Optical saturation boost matching CNDY1390 (saturation: 1.5)
     half luma = dot(rgb, half3(0.2126, 0.7152, 0.0722));
-    rgb = mix(half3(luma), rgb, half(1.42));
+    rgb = mix(half3(luma), rgb, half(1.50));
 
-    // Ultra-sheer glass tint (keeps posters vivid & crystal clear)
+    // Translucent glass tint (keeps underlying posters vivid & colorful)
     rgb = mix(rgb, half3(uTint.rgb), half(uTint.a));
 
-    // Razor-sharp Fresnel specular edge + curved inner glass sheen
-    float outerRim = smoothstep(-2.6, -0.35, d) * (1.0 - smoothstep(-0.35, 1.0, d));
-    float topLight = clamp(dot(n, normalize(float2(-0.35, -0.94))), 0.0, 1.0);
-    float botBounce = clamp(dot(n, normalize(float2(0.35, 0.94))), 0.0, 1.0);
-    float spec = outerRim * (0.24 + 0.96 * topLight + 0.50 * botBounce) * uHighlight;
+    // Crisp 45° Fresnel specular edge + delicate inner glass caustic (CNDY1390 highlight.angleDeg = 45)
+    float outerRim = smoothstep(-2.4, -0.30, d) * (1.0 - smoothstep(-0.30, 0.9, d));
+    float topLight = clamp(dot(n, normalize(float2(-0.707, -0.707))), 0.0, 1.0);
+    float botBounce = clamp(dot(n, normalize(float2(0.707, 0.707))), 0.0, 1.0);
+    float spec = outerRim * (0.20 + 0.88 * topLight + 0.44 * botBounce) * uHighlight;
 
-    // Subtle caustic band just inside the upper glass meniscus
-    float innerSheen = smoothstep(-bezel * 0.78, -bezel * 0.12, d) * clamp(-n.y, 0.0, 1.0) * 0.125 * uHighlight;
-    // Delicate prismatic sparkle right along the bezel crest
-    float prismGlow = slope * outerRim * 0.13 * uHighlight;
-    rgb += half3(spec + innerSheen + prismGlow, spec + innerSheen, spec + innerSheen + prismGlow * 1.25);
+    float innerSheen = smoothstep(-bezel * 0.72, -bezel * 0.10, d) * clamp(-n.y, 0.0, 1.0) * 0.14 * uHighlight;
+    float prismGlow = slope * outerRim * 0.18 * uHighlight;
+    rgb += half3(spec + innerSheen + prismGlow, spec + innerSheen, spec + innerSheen + prismGlow * 1.35);
 
     return half4(clamp(rgb, half3(0.0), half3(1.0)), half(1.0));
 }
@@ -277,15 +275,15 @@ fun LiquidBackdropSlice(
     }
 
     val ratio = (glassOpacity.coerceIn(0, 100)) / 100f
-    // Keep blur intentionally delicate so optical Snell refraction stays crisp & liquid!
-    val blurPx = with(density) { blurDp.toPx() } * (0.50f + ratio * 1.35f)
+    // Match CNDY1390 defaults.js (blur: 8u, saturation: 1.5, tintAlpha: 0.40 * frost)
+    val blurPx = with(density) { blurDp.toPx() } * (0.65f + ratio * 1.15f)
     val cornerPx = with(density) { cornerRadius.toPx() }
-    val refractionPx = with(density) { refractionDp.toPx() } * (1.20f - ratio * 0.30f)
-    val dispersionPx = with(density) { dispersionDp.toPx() } * (1.15f - ratio * 0.30f)
+    val refractionPx = with(density) { refractionDp.toPx() } * (1.15f - ratio * 0.25f)
+    val dispersionPx = with(density) { dispersionDp.toPx() } * (1.10f - ratio * 0.25f)
     val tintAlpha = if (palette.isLight) {
-        0.14f + ratio * 0.18f
+        0.18f + ratio * 0.24f
     } else {
-        0.02f + ratio * 0.09f
+        0.08f + ratio * 0.24f
     }
 
     Box(

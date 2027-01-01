@@ -166,12 +166,14 @@ fun GlassSurface(
 }
 
 /**
- * Floating Liquid Glass Dock matching:
- * - CNDY1390/liquid-glass-surfaces (glass.cndy.dev): single draggable capsule,
- *   lift-on-press droplet lens with spring physics and real-time refraction shader.
- * - teste_interface_fa656085.html: NO text labels, compact 282x63dp capsule,
- *   custom outline→filled icons (Home with parallel roof, Library bars, Search lens),
- *   and SQUARE rounded (8dp) profile avatar at matching 32dp size.
+ * Floating Liquid Glass Dock modeled directly after:
+ * CNDY1390/liquid-glass-surfaces (glass.cndy.dev / Kyant0 AndroidLiquidGlass):
+ * - Bar height: 64.dp (compact: 56.dp), inner capsule: 56.dp, barPadding: 4.dp
+ * - Droplet lens swells vertically to 78/56 (1.39x) when pressed/dragged!
+ * - Subtle magnetic bar shift (max 4.dp) + bar breath grow during drag
+ * - Real-time optical refraction (blur 8.dp, refraction 24.dp, saturation 1.5)
+ * - Exact spring tuning: position (1000, 1.0), scaleX (250, 0.6), scaleY (250, 0.7)
+ * - Crisp iOS active blue rgb(0,145,255) / Netflix square avatar
  */
 @Composable
 fun DockBar(
@@ -201,47 +203,61 @@ fun DockBar(
     val animatedPos by animateFloatAsState(
         targetValue = targetFraction,
         animationSpec = spring(
-            dampingRatio = if (dragging) 0.90f else 0.62f,
-            stiffness = if (dragging) 1050f else 390f,
+            dampingRatio = if (dragging) 0.96f else 0.84f,
+            stiffness = if (dragging) 1000f else 560f,
         ),
-        label = "dockPillPos",
+        label = "cndyPillPos",
     )
     val lift by animateFloatAsState(
         targetValue = if (dragging) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
-        label = "dockPillLift",
+        animationSpec = spring(
+            dampingRatio = if (dragging) 0.70f else 0.78f,
+            stiffness = if (dragging) 380f else 320f,
+        ),
+        label = "cndyPillLift",
     )
 
-    val capsuleHeight: Dp by animateDpAsState(
-        targetValue = if (compact) 58.dp else 70.dp,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
-        label = "capsuleHeight",
+    // Exact CNDY1390 ratio: 64dp outer bar, 56dp inner capsule, 4dp padding, 78dp pressed lens
+    val barHeight: Dp by animateDpAsState(
+        targetValue = if (compact) 56.dp else 64.dp,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
+        label = "cndyBarHeight",
     )
-    val maxBarWidth: Dp by animateDpAsState(
-        targetValue = if (compact) 316.dp else 372.dp,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 360f),
-        label = "capsuleMaxWidth",
+    val barMaxWidth: Dp by animateDpAsState(
+        targetValue = if (compact) 292.dp else 348.dp,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 380f),
+        label = "cndyBarWidth",
     )
     val hiddenOffsetY: Dp by animateDpAsState(
-        targetValue = if (hidden) 128.dp else 0.dp,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 340f),
-        label = "dockHideY",
+        targetValue = if (hidden) 120.dp else 0.dp,
+        animationSpec = spring(dampingRatio = 0.84f, stiffness = 350f),
+        label = "cndyDockHideY",
     )
     val hiddenAlpha by animateFloatAsState(
         targetValue = if (hidden) 0f else 1f,
         animationSpec = tween(220),
-        label = "dockHideAlpha",
+        label = "cndyDockHideAlpha",
     )
 
     val iconSize: Dp by animateDpAsState(
-        targetValue = if (compact) 22.dp else 25.dp,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 380f),
-        label = "dockIconSize",
+        targetValue = if (compact) 22.dp else 24.dp,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = 400f),
+        label = "cndyIconSize",
     )
 
-    val activeColor = if (palette.isLight) Color(0xFF0A84FF) else Color(0xFFFFA056)
-    val inactiveColor = if (palette.isLight) Color(0xFF3C424D) else Color.White.copy(alpha = 0.76f)
-    val moveStretch = (kotlin.math.abs(animatedPos - targetFraction) * 0.14f).coerceIn(0f, 0.12f)
+    // CNDY1390 label colors: captureBlue rgb(0,136,255) light / rgb(0,145,255) dark
+    val activeColor = if (palette.isLight) Color(0xFF0088FF) else Color(0xFF0091FF)
+    val inactiveColor = if (palette.isLight) Color(0xFF111318) else Color.White.copy(alpha = 0.90f)
+
+    // Velocity-proportional droplet squash & stretch (CNDY1390 squash: xGain 0.75, yGain 0.25, max 0.2)
+    val delta = (animatedPos - targetFraction).coerceIn(-1f, 1f)
+    val moveAbs = kotlin.math.abs(delta)
+    val stretchX = (moveAbs * 0.20f).coerceIn(0f, 0.20f)
+    val squashY = (moveAbs * 0.08f).coerceIn(0f, 0.08f)
+    // Magnetic bar shift (max 4.dp) toward the active drag position
+    val normalizedPos = ((animatedPos / (allTabs.size - 1).coerceAtLeast(1)) - 0.5f) * 2f
+    val barShiftX = (normalizedPos * 4f * lift).dp
+    val barScaleBoost = 1f + lift * 0.025f
 
     Box(
         modifier = modifier
@@ -249,47 +265,51 @@ fun DockBar(
             .graphicsLayer {
                 translationY = hiddenOffsetY.toPx()
                 alpha = hiddenAlpha
+                clip = false
             },
         contentAlignment = Alignment.Center,
     ) {
-        GlassSurface(
+        Box(
             modifier = Modifier
-                .widthIn(max = maxBarWidth)
-                .fillMaxWidth(if (compact) 0.78f else 0.90f)
-                .height(capsuleHeight),
-            shape = CircleShape,
-            cornerRadius = capsuleHeight / 2,
-            glassOpacity = glassOpacity.coerceIn(10, 46),
-            blurDp = 2.2.dp,
-            refractionDp = 32.dp,
-            backdrop = backdrop,
+                .widthIn(max = barMaxWidth)
+                .fillMaxWidth(if (compact) 0.74f else 0.88f)
+                .height(barHeight)
+                .offset(x = barShiftX)
+                .graphicsLayer {
+                    scaleX = barScaleBoost
+                    scaleY = barScaleBoost
+                    clip = false
+                },
             contentAlignment = Alignment.Center,
         ) {
-            // Ultra-sheer optical veil so posters refract vividly through the glass (CNDY1390 fidelity)
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            if (palette.isLight) {
-                                listOf(
-                                    Color.White.copy(alpha = 0.26f),
-                                    Color(0xFFF2F4F9).copy(alpha = 0.16f),
-                                )
-                            } else {
-                                listOf(
-                                    Color.White.copy(alpha = 0.09f),
-                                    Color(0xFF0E0F14).copy(alpha = 0.16f),
-                                )
-                            }
-                        )
-                    ),
-            )
+            // Layer 1: Exact CNDY1390 / Kyant0 Liquid Glass capsule background (refraction 24dp, blur 8dp)
+            GlassSurface(
+                modifier = Modifier.fillMaxSize(),
+                shape = CircleShape,
+                cornerRadius = barHeight / 2,
+                glassOpacity = glassOpacity.coerceIn(14, 48),
+                blurDp = 7.dp,
+                refractionDp = 24.dp,
+                backdrop = backdrop,
+                contentAlignment = Alignment.Center,
+            ) {
+                // Ultra-thin dark/light tint veil matching defaults.js tint
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            if (palette.isLight) Color(0xFFFAFAFA).copy(alpha = 0.24f)
+                            else Color(0xFF121212).copy(alpha = 0.28f)
+                        ),
+                )
+            }
 
+            // Layer 2: Unclipped interactive track so the pressed droplet lens can swell taller than the bar!
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 5.dp, vertical = 5.dp)
+                    .padding(4.dp)
+                    .graphicsLayer { clip = false }
                     .pointerInput(allTabs) {
                         detectHorizontalDragGestures(
                             onDragStart = { offset ->
@@ -312,72 +332,70 @@ fun DockBar(
                     },
             ) {
                 val cellWidth = maxWidth / allTabs.size
+                // CNDY1390 exact droplet swell: 78 / 56 = 1.39x height during press/drag!
+                val lensScaleX = 1f + lift * 0.14f + stretchX
+                val lensScaleY = 1f + lift * 0.39f - squashY
 
-                // Crisp Apple Liquid Glass active pill — tightly fitted to one tab (ZERO neighbor bleed!)
+                // Optical magnifying droplet lens (rest pill -> glowing swollen glass lens on drag!)
                 Box(
                     modifier = Modifier
                         .offset(x = cellWidth * animatedPos)
                         .width(cellWidth)
                         .fillMaxHeight()
-                        .padding(horizontal = 2.dp, vertical = 1.dp)
                         .graphicsLayer {
-                            scaleX = 1f + lift * 0.05f + moveStretch
-                            scaleY = 1f + lift * 0.07f - moveStretch * 0.35f
+                            scaleX = lensScaleX
+                            scaleY = lensScaleY
+                            clip = false
                         }
                         .shadow(
-                            elevation = if (palette.isLight) 6.dp else 10.dp,
+                            elevation = if (dragging) 18.dp else 8.dp,
                             shape = CircleShape,
-                            ambientColor = activeColor.copy(alpha = 0.18f),
-                            spotColor = Color.Black.copy(alpha = 0.55f),
+                            ambientColor = activeColor.copy(alpha = 0.22f * lift),
+                            spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.16f else 0.45f),
                         )
                         .clip(CircleShape)
                         .background(
-                            Brush.verticalGradient(
-                                if (palette.isLight) {
+                            if (palette.isLight) {
+                                Brush.verticalGradient(
                                     listOf(
-                                        Color.White.copy(alpha = 0.94f),
-                                        Color(0xFFEAF2FF).copy(alpha = 0.80f),
+                                        Color.Black.copy(alpha = 0.08f - lift * 0.04f),
+                                        Color.White.copy(alpha = 0.45f + lift * 0.28f),
                                     )
-                                } else {
+                                )
+                            } else {
+                                Brush.verticalGradient(
                                     listOf(
-                                        Color.White.copy(alpha = 0.22f + lift * 0.10f),
-                                        Color.White.copy(alpha = 0.09f + lift * 0.04f),
-                                        activeColor.copy(alpha = 0.12f + lift * 0.05f),
+                                        Color.White.copy(alpha = 0.14f + lift * 0.10f),
+                                        Color.White.copy(alpha = 0.07f + lift * 0.03f),
+                                        Color.White.copy(alpha = 0.12f + lift * 0.08f),
                                     )
-                                }
-                            )
+                                )
+                            }
                         )
                         .border(
-                            width = 0.9.dp,
-                            brush = Brush.verticalGradient(
-                                if (palette.isLight) {
-                                    listOf(
-                                        Color.White.copy(alpha = 1f),
-                                        Color.Black.copy(alpha = 0.08f),
-                                    )
-                                } else {
-                                    listOf(
-                                        Color.White.copy(alpha = 0.58f),
-                                        Color.White.copy(alpha = 0.10f),
-                                        activeColor.copy(alpha = 0.34f),
-                                    )
-                                }
+                            width = (0.65f + lift * 0.45f).dp,
+                            brush = Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (palette.isLight) 0.85f else 0.56f + lift * 0.28f),
+                                    Color.White.copy(alpha = 0.08f),
+                                    Color.White.copy(alpha = if (palette.isLight) 0.55f else 0.34f + lift * 0.20f),
+                                )
                             ),
                             shape = CircleShape,
                         ),
                 ) {
-                    // Upper glass meniscus specular highlight arc
+                    // Subtle top meniscus highlight matching CNDY1390 specular rim
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.76f)
-                            .height(10.dp)
+                            .fillMaxWidth(0.72f)
+                            .height(8.dp)
                             .align(Alignment.TopCenter)
                             .padding(top = 2.dp)
                             .clip(CircleShape)
                             .background(
                                 Brush.verticalGradient(
                                     listOf(
-                                        Color.White.copy(alpha = if (palette.isLight) 0.72f else 0.26f),
+                                        Color.White.copy(alpha = if (palette.isLight) 0.72f else 0.28f + lift * 0.14f),
                                         Color.Transparent,
                                     )
                                 )
@@ -385,6 +403,7 @@ fun DockBar(
                     )
                 }
 
+                // Tab icons & labels (zero bleed, crisp active glow!)
                 Row(
                     modifier = Modifier.fillMaxSize(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -397,12 +416,12 @@ fun DockBar(
                         val pressed by interaction.collectIsPressedAsState()
                         val itemScale by animateFloatAsState(
                             targetValue = when {
-                                pressed -> 0.88f
-                                focused -> 1.05f + lift * 0.07f
+                                pressed -> 0.86f
+                                focused -> 1.04f + lift * 0.10f
                                 else -> 1f
                             },
-                            animationSpec = spring(dampingRatio = 0.56f, stiffness = 460f),
-                            label = "dockIconScale_$idx",
+                            animationSpec = spring(dampingRatio = 0.58f, stiffness = 460f),
+                            label = "cndyIconScale_$idx",
                         )
 
                         Box(
@@ -422,7 +441,7 @@ fun DockBar(
                                     scaleY = itemScale
                                 },
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 3.dp, Alignment.CenterVertically),
+                                verticalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 2.dp, Alignment.CenterVertically),
                             ) {
                                 when (tab) {
                                     DockTab.Home -> HomeGlyph(
@@ -463,8 +482,8 @@ fun DockBar(
                                     Text(
                                         text = tab.label,
                                         color = iconColor,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = if (focused) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Clip,
