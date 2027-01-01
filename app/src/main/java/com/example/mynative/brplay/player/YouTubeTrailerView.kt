@@ -42,11 +42,11 @@ private fun View.findInnerWebView(): WebView? {
 }
 
 /**
- * Native YouTube player powered by android-youtube-player 13.0.0.
+ * Native YouTube player powered by android-youtube-player 12.1.2.
  *
  * Key fixes vs 12.1.1:
- * - Uses IFramePlayerOptions.Builder(context) which sets ORIGIN = "https://${context.packageName}"
- *   required by YouTube's Referer/origin policy (prevents Error 152/153 black screen).
+ * - Explicitly sets .origin("https://${ctx.packageName}") (exact YouTube July 2025 Referer fix from 13.0.0)
+ *   while staying 100% compatible with AGP 8.5.2 / compileSdk 34 / Kotlin 2.0.20.
  * - Passes videoId directly into initialize(..., options, videoId) to eliminate load races.
  * - Enables DOM storage, mixed content, and gestureless autoplay on the underlying WebView.
  * - Reports exact playback state & error codes so the UI never displays a silent black box.
@@ -111,8 +111,10 @@ fun NativeYouTubePlayer(
                         }
                     }
 
-                    // v13.0.0 Builder(context) automatically assigns origin = "https://${ctx.packageName}"
-                    val options = IFramePlayerOptions.Builder(ctx)
+                    // 12.1.2 Builder() + explicit package-name origin reproduces 13.0.0's YouTube Referer/origin fix
+                    // without pulling lifecycle-runtime-ktx 2.9.4 (which requires AGP 8.6+ / compileSdk 35)
+                    val options = IFramePlayerOptions.Builder()
+                        .origin("https://${ctx.packageName}")
                         .controls(0)
                         .rel(0)
                         .ivLoadPolicy(3)

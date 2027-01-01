@@ -128,6 +128,7 @@ dependencies {
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("org.videolan.android:libvlc-all:3.5.1")
 
-    // Native hardware-accelerated YouTube trailer player (13.0.0 fixes YouTube Referer/Error 152-153 black screen)
-    implementation("com.pierfrancescosoffritti.androidyoutubeplayer:core:13.0.0")
+    // Native hardware-accelerated YouTube trailer player (12.1.2 compatible with AGP 8.5.2 / SDK 34 / Kotlin 2.0.20;
+    // explicit package-name origin set in YouTubeTrailerView.kt reproduces 13.0.0's YouTube Referer fix)
+    implementation("com.pierfrancescosoffritti.androidyoutubeplayer:core:12.1.2")
 }
