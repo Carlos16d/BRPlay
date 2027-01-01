@@ -737,7 +737,7 @@ private fun TorrentVlcPlayer(
             }
             subtitleUrls.forEachIndexed { idx, subUrl ->
                 runCatching {
-                    media.addSlave(IMedia.Slave.Type.Subtitle, Uri.parse(subUrl), idx == 0)
+                    media.addSlave(IMedia.Slave(IMedia.Slave.Type.Subtitle, if (idx == 0) 4 else 2, subUrl))
                 }
             }
             holder.player.media = media
