@@ -227,6 +227,7 @@ private fun AppRoot() {
                     isTrailer = false,
                     externalAudioUrl = movie.externalAudioUrl,
                     audioOffsetMs = movie.audioOffsetMs,
+                    subtitleUrls = movie.subtitleUrls,
                 )
             }
         }
@@ -562,6 +563,7 @@ private fun AppRoot() {
                 isTrailer = req.isTrailer,
                 externalAudioUrl = req.externalAudioUrl,
                 audioOffsetMs = req.audioOffsetMs,
+                subtitleUrls = req.subtitleUrls,
                 onBack = { player = null },
             )
         }

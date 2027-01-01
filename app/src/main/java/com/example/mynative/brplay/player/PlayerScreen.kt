@@ -96,7 +96,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -107,6 +109,7 @@ import kotlinx.coroutines.delay
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.interfaces.IMedia
 import org.videolan.libvlc.util.VLCVideoLayout
 import java.io.File
 import java.io.IOException
@@ -153,6 +156,7 @@ fun PlayerScreen(
     isTrailer: Boolean = false,
     externalAudioUrl: String = "",
     audioOffsetMs: Long = 0L,
+    subtitleUrls: List<String> = emptyList(),
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -161,6 +165,9 @@ fun PlayerScreen(
     val sourceInfo = remember(url) { detectMediaSource(url) }
     val isWebSource = remember(url, youtubeId, isTorrent) {
         youtubeId == null && !isTorrent && sourceInfo.format == "WEB" && url.startsWith("http", true)
+    }
+    val cleanSubtitles = remember(subtitleUrls) {
+        subtitleUrls.map { it.trim() }.filter { it.startsWith("http", ignoreCase = true) }.distinct()
     }
 
     // Main content (NOT trailers) locks automatically into immersive landscape fullscreen!
@@ -193,6 +200,7 @@ fun PlayerScreen(
             title = title,
             externalAudioUrl = externalAudioUrl.trim(),
             initialAudioOffsetMs = audioOffsetMs,
+            subtitleUrls = cleanSubtitles,
             onBack = onBack,
         )
         return
@@ -204,9 +212,27 @@ fun PlayerScreen(
     }
 
     val hasExternalAudio = externalAudioUrl.isNotBlank()
-    val exo = remember(url, hasExternalAudio) {
+    val exo = remember(url, hasExternalAudio, cleanSubtitles) {
         if (url.isBlank()) null else ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(url))
+            val subConfigs = cleanSubtitles.mapIndexed { idx, subUrl ->
+                val lowSub = subUrl.lowercase(Locale.US)
+                val mime = when {
+                    ".vtt" in lowSub -> MimeTypes.TEXT_VTT
+                    ".ass" in lowSub || ".ssa" in lowSub -> MimeTypes.TEXT_SSA
+                    else -> MimeTypes.APPLICATION_SUBRIP
+                }
+                MediaItem.SubtitleConfiguration.Builder(Uri.parse(subUrl))
+                    .setMimeType(mime)
+                    .setLanguage("pt-BR")
+                    .setLabel(if (idx == 0) "PT-BR (Externa)" else "Legenda Externa ${idx + 1}")
+                    .setSelectionFlags(if (idx == 0) C.SELECTION_FLAG_DEFAULT else 0)
+                    .build()
+            }
+            val item = MediaItem.Builder()
+                .setUri(url)
+                .setSubtitleConfigurations(subConfigs)
+                .build()
+            setMediaItem(item)
             repeatMode = Player.REPEAT_MODE_OFF
             volume = if (hasExternalAudio) 0f else 1f
             prepare()
@@ -618,6 +644,7 @@ private fun TorrentVlcPlayer(
     title: String,
     externalAudioUrl: String = "",
     initialAudioOffsetMs: Long = 0L,
+    subtitleUrls: List<String> = emptyList(),
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -707,6 +734,11 @@ private fun TorrentVlcPlayer(
             media.addOption(":drop-late-frames")
             if (startMs > 500L) {
                 media.addOption(String.format(Locale.US, ":start-time=%.1f", startMs / 1000.0))
+            }
+            subtitleUrls.forEachIndexed { idx, subUrl ->
+                runCatching {
+                    media.addSlave(IMedia.Slave.Type.Subtitle, Uri.parse(subUrl), idx == 0)
+                }
             }
             holder.player.media = media
             media.release()
@@ -1583,8 +1615,19 @@ private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Uni
     val context = LocalContext.current
     var paused by remember(videoId) { mutableStateOf(false) }
     var muted by remember(videoId) { mutableStateOf(false) }
+    var isPlaying by remember(videoId) { mutableStateOf(false) }
+    var showLiveYtVideo by remember(videoId) { mutableStateOf(false) }
     var controlsVisible by remember(videoId) { mutableStateOf(true) }
     var embedError by remember(videoId) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(isPlaying, paused, embedError) {
+        if (isPlaying && !paused && embedError == null) {
+            delay(950)
+            showLiveYtVideo = true
+        } else {
+            showLiveYtVideo = false
+        }
+    }
 
     LaunchedEffect(controlsVisible, paused) {
         if (controlsVisible && !paused) {
@@ -1632,20 +1675,49 @@ private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Uni
                 }
             }
         } else {
-            // Subtle overscan + touch interceptor prevents YouTube native title/pause/logo chrome
-            NativeYouTubePlayer(
-                videoId = videoId,
-                muted = muted,
-                paused = paused,
-                loop = false,
-                onError = { err -> embedError = err.name },
+            // 1.38x clipped overscan pushes YouTube's title bar, share button, and logo outside screen
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = 1.18f
-                        scaleY = 1.18f
-                    },
-            )
+                    .graphicsLayer { clip = true },
+            ) {
+                NativeYouTubePlayer(
+                    videoId = videoId,
+                    muted = muted,
+                    paused = paused,
+                    loop = false,
+                    onPlayingChange = { playing -> isPlaying = playing },
+                    onError = { err -> embedError = err.name },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = 1.38f
+                            scaleY = 1.38f
+                        },
+                )
+            }
+            // Opaque cover hides YouTube's unstarted play button, title bar & pause recommendations!
+            AnimatedVisibility(
+                visible = !showLiveYtVideo,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF0A0B0F)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (!paused) {
+                        CircularProgressIndicator(
+                            color = Color(0xFFFFA056),
+                            strokeWidth = 3.dp,
+                            modifier = Modifier.size(44.dp),
+                        )
+                    }
+                }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1654,13 +1726,6 @@ private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Uni
                         indication = null,
                     ) { controlsVisible = !controlsVisible },
             )
-            if (paused) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.56f)),
-                )
-            }
         }
 
         AnimatedVisibility(

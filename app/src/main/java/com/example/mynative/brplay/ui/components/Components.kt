@@ -48,12 +48,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -246,19 +249,16 @@ fun DockBar(
         label = "cndyIconSize",
     )
 
-    // Exact HTML theme palette:
-    // - MIDNIGHT (blue): bar rgba(20,34,66,0.50), rim rgba(255,255,255,0.44), active #FFA056, pill rgba(255,255,255,0.18)
-    // - BLACK: bar rgba(34,34,38,0.58), rim rgba(255,255,255,0.34), active #FFFFFF, pill rgba(255,255,255,0.20)
-    // - LIGHT: bar rgba(255,255,255,0.62), rim rgba(255,255,255,0.85), active #15171C, pill rgba(25,30,40,0.12)
+    // Exact HTML theme palette (single translucent veil — NEVER stacked over GlassSurface!):
     val barTint = when (palette.mode) {
-        ThemeMode.MIDNIGHT -> Color(0xFF142242).copy(alpha = 0.50f)
-        ThemeMode.BLACK -> Color(0xFF222226).copy(alpha = 0.58f)
-        ThemeMode.LIGHT -> Color.White.copy(alpha = 0.62f)
+        ThemeMode.MIDNIGHT -> Color(0xFF142242).copy(alpha = 0.34f)
+        ThemeMode.BLACK -> Color(0xFF1C1C20).copy(alpha = 0.38f)
+        ThemeMode.LIGHT -> Color.White.copy(alpha = 0.48f)
     }
     val rimTopColor = when (palette.mode) {
-        ThemeMode.MIDNIGHT -> Color.White.copy(alpha = 0.52f)
-        ThemeMode.BLACK -> Color.White.copy(alpha = 0.42f)
-        ThemeMode.LIGHT -> Color.White.copy(alpha = 0.92f)
+        ThemeMode.MIDNIGHT -> Color.White.copy(alpha = 0.62f)
+        ThemeMode.BLACK -> Color.White.copy(alpha = 0.52f)
+        ThemeMode.LIGHT -> Color.White.copy(alpha = 0.96f)
     }
     val rimBottomColor = when (palette.mode) {
         ThemeMode.MIDNIGHT -> Color.White.copy(alpha = 0.24f)
@@ -319,32 +319,50 @@ fun DockBar(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            // Layer 1: Optical frosted liquid-glass shell (blur 18dp, frost 0.66 feel)
-            GlassSurface(
-                modifier = Modifier.fillMaxSize(),
-                shape = CircleShape,
-                cornerRadius = barHeight / 2,
-                glassOpacity = glassOpacity.coerceIn(18, 66),
-                blurDp = 18.dp,
-                refractionDp = 20.dp,
-                backdrop = backdrop,
-                contentAlignment = Alignment.Center,
+            // Layer 1: Single crystal-clear AGSL Liquid Glass refraction slice (NO double opacity!)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape),
             ) {
+                if (backdrop != null && backdrop.hasRecorded) {
+                    LiquidBackdropSlice(
+                        backdrop = backdrop,
+                        shape = CircleShape,
+                        cornerRadius = barHeight / 2,
+                        glassOpacity = glassOpacity.coerceIn(10, 42),
+                        blurDp = 9.dp,
+                        refractionDp = 26.dp,
+                        dispersionDp = 4.6.dp,
+                        highlight = 0.94f,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                if (palette.isLight) Color.White.copy(alpha = 0.72f)
+                                else Color(0xFF181A22).copy(alpha = 0.74f)
+                            )
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .matchParentSize()
                         .background(barTint)
                         .background(
                             Brush.verticalGradient(
-                                0.0f to Color.White.copy(alpha = if (palette.isLight) 0.34f else 0.16f),
-                                0.45f to Color.Transparent,
-                                1.0f to Color.Black.copy(alpha = if (palette.isLight) 0.03f else 0.12f),
+                                0.0f to Color.White.copy(alpha = if (palette.isLight) 0.42f else 0.18f),
+                                0.35f to Color.Transparent,
+                                0.85f to Color.Transparent,
+                                1.0f to Color.White.copy(alpha = if (palette.isLight) 0.12f else 0.08f),
                             )
                         )
                         .border(
                             width = 1.dp,
                             brush = Brush.verticalGradient(
-                                listOf(rimTopColor, rimBottomColor.copy(alpha = 0.22f), rimBottomColor)
+                                listOf(rimTopColor, rimBottomColor.copy(alpha = 0.26f), rimBottomColor)
                             ),
                             shape = CircleShape,
                         ),
@@ -493,11 +511,9 @@ fun DockBar(
                                                 alpha = if (hideProfileAvatar) 0f else 1f
                                             },
                                     ) {
-                                        SquareAvatarIcon(
-                                            avatar = avatar,
-                                            active = focused,
-                                            borderColor = iconColor,
-                                            size = iconSize,
+                                        ProfileGlyph(
+                                            color = iconColor,
+                                            modifier = Modifier.size(iconSize),
                                         )
                                     }
                                 }
@@ -522,115 +538,56 @@ fun DockBar(
     }
 }
 
-/**
- * Exact rounded House glyph from liquid-glass-brplay-preview.html / BRPlay_LiquidGlass (3).html.
- */
+// Exact 24x24 evenodd SVG paths from liquid-glass-brplay-preview.html & BRPlay_LiquidGlass (3).html
+private const val HOME_PATH_SVG =
+    "M11.2 3.4a1.2 1.2 0 0 1 1.6 0l8.2 7.6a1 1 0 0 1-1.4 1.5l-.8-.7v7.1a1.8 1.8 0 0 1-1.8 1.8h-3.2v-5.1h-3.6v5.1H7a1.8 1.8 0 0 1-1.8-1.8v-7.1l-.8.7A1 1 0 1 1 3 11z"
+private const val NEWS_GRID_PATH_SVG =
+    "M3 5.5A2.5 2.5 0 0 1 5.5 3h3A2.5 2.5 0 0 1 11 5.5v3A2.5 2.5 0 0 1 8.5 11h-3A2.5 2.5 0 0 1 3 8.5zm10 0A2.5 2.5 0 0 1 15.5 3h3A2.5 2.5 0 0 1 21 5.5v3a2.5 2.5 0 0 1-2.5 2.5h-3A2.5 2.5 0 0 1 13 8.5zM3 15.5A2.5 2.5 0 0 1 5.5 13h3a2.5 2.5 0 0 1 2.5 2.5v3A2.5 2.5 0 0 1 8.5 21h-3A2.5 2.5 0 0 1 3 18.5zm10 0a2.5 2.5 0 0 1 2.5-2.5h3a2.5 2.5 0 0 1 2.5 2.5v3a2.5 2.5 0 0 1-2.5 2.5h-3a2.5 2.5 0 0 1-2.5-2.5z"
+private const val SEARCH_PATH_SVG =
+    "M10.4 3a7.4 7.4 0 1 0 4.7 13.1l4.2 4.2a1 1 0 0 0 1.4-1.4l-4.2-4.2A7.4 7.4 0 0 0 10.4 3m0 2a5.4 5.4 0 1 1 0 10.8 5.4 5.4 0 0 1 0-10.8"
+private const val PROFILE_PATH_SVG =
+    "M12 12a4.2 4.2 0 1 0 0-8.4 4.2 4.2 0 0 0 0 8.4m0 2c-4.5 0-8 2.3-8 5.1V21h16v-1.9c0-2.8-3.5-5.1-8-5.1"
+
+@Composable
+private fun SvgEvenOddGlyph(
+    pathData: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val path = remember(pathData) {
+        PathParser().parsePathString(pathData).toPath().apply {
+            fillType = PathFillType.EvenOdd
+        }
+    }
+    Canvas(modifier = modifier) {
+        scale(
+            scaleX = size.width / 24f,
+            scaleY = size.height / 24f,
+            pivot = Offset.Zero,
+        ) {
+            drawPath(path = path, color = color)
+        }
+    }
+}
+
 @Composable
 private fun HomeGlyph(active: Boolean, color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val sx = size.width / 24f
-        val sy = size.height / 24f
-        val strokeW = (if (active) 1.6f else 1.85f) * sx
-
-        val house = Path().apply {
-            moveTo(5.2f * sx, 11.4f * sy)
-            lineTo(11.2f * sx, 4.0f * sy)
-            quadraticTo(12f * sx, 3.0f * sy, 12.8f * sx, 4.0f * sy)
-            lineTo(18.8f * sx, 11.4f * sy)
-            lineTo(18.8f * sx, 18.8f * sy)
-            quadraticTo(18.8f * sx, 20.6f * sy, 17.0f * sx, 20.6f * sy)
-            lineTo(13.8f * sx, 20.6f * sy)
-            lineTo(13.8f * sx, 15.6f * sy)
-            lineTo(10.2f * sx, 15.6f * sy)
-            lineTo(10.2f * sx, 20.6f * sy)
-            lineTo(7.0f * sx, 20.6f * sy)
-            quadraticTo(5.2f * sx, 20.6f * sy, 5.2f * sx, 18.8f * sy)
-            close()
-        }
-        val roof = Path().apply {
-            moveTo(3.0f * sx, 11.0f * sy)
-            lineTo(11.2f * sx, 3.4f * sy)
-            quadraticTo(12f * sx, 2.7f * sy, 12.8f * sx, 3.4f * sy)
-            lineTo(21.0f * sx, 11.0f * sy)
-        }
-        if (active) {
-            drawPath(path = house, color = color)
-        }
-        drawPath(
-            path = house,
-            color = color,
-            style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-        drawPath(
-            path = roof,
-            color = color,
-            style = Stroke(width = 2.0f * sx, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-    }
+    SvgEvenOddGlyph(pathData = HOME_PATH_SVG, color = color, modifier = modifier)
 }
 
-/**
- * Exact 2x2 rounded square grid glyph ("Novidades") from liquid-glass-brplay-preview.html.
- */
 @Composable
 private fun LibraryGlyph(active: Boolean, color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val sx = size.width / 24f
-        val sy = size.height / 24f
-        val strokeW = 1.85f * sx
-        val corner = CornerRadius(2.3f * sx, 2.3f * sy)
-        val cell = Size(7.6f * sx, 7.6f * sy)
-        val coords = listOf(
-            Offset(3.2f * sx, 3.2f * sy),
-            Offset(13.2f * sx, 3.2f * sy),
-            Offset(3.2f * sx, 13.2f * sy),
-            Offset(13.2f * sx, 13.2f * sy),
-        )
-        coords.forEach { topLeft ->
-            if (active) {
-                drawRoundRect(
-                    color = color,
-                    topLeft = topLeft,
-                    size = cell,
-                    cornerRadius = corner,
-                )
-            } else {
-                drawRoundRect(
-                    color = color,
-                    topLeft = topLeft,
-                    size = cell,
-                    cornerRadius = corner,
-                    style = Stroke(width = strokeW, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
-            }
-        }
-    }
+    SvgEvenOddGlyph(pathData = NEWS_GRID_PATH_SVG, color = color, modifier = modifier)
 }
 
-/**
- * Exact rounded magnifying glass glyph ("Busca") from liquid-glass-brplay-preview.html.
- */
 @Composable
 private fun SearchGlyph(active: Boolean, color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val sx = size.width / 24f
-        val sy = size.height / 24f
-        val strokeW = (if (active) 2.5f else 2.0f) * sx
+    SvgEvenOddGlyph(pathData = SEARCH_PATH_SVG, color = color, modifier = modifier)
+}
 
-        drawCircle(
-            color = color,
-            radius = 6.8f * sx,
-            center = Offset(10.8f * sx, 10.8f * sy),
-            style = Stroke(width = strokeW),
-        )
-        drawLine(
-            color = color,
-            start = Offset(16.0f * sx, 16.0f * sy),
-            end = Offset(20.8f * sx, 20.8f * sy),
-            strokeWidth = strokeW,
-            cap = StrokeCap.Round,
-        )
-    }
+@Composable
+private fun ProfileGlyph(color: Color, modifier: Modifier = Modifier) {
+    SvgEvenOddGlyph(pathData = PROFILE_PATH_SVG, color = color, modifier = modifier)
 }
 
 /**

@@ -87,6 +87,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import android.annotation.SuppressLint
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.ui.viewinterop.AndroidView
 import com.example.mynative.brplay.data.AvatarCatalog
 import com.example.mynative.brplay.data.Banner
 import com.example.mynative.brplay.data.CatalogRepository
@@ -96,12 +105,15 @@ import com.example.mynative.brplay.data.Movie
 import com.example.mynative.brplay.data.PageDef
 import com.example.mynative.brplay.data.Profile
 import com.example.mynative.brplay.data.SearchLanguageFilter
+import com.example.mynative.brplay.data.SubtitleResult
+import com.example.mynative.brplay.data.SubtitleSearch
 import com.example.mynative.brplay.data.Tmdb
 import com.example.mynative.brplay.data.TmdbMediaImages
 import com.example.mynative.brplay.data.TmdbPosterOption
 import com.example.mynative.brplay.data.TmdbVideoOption
 import com.example.mynative.brplay.data.TorrentResult
 import com.example.mynative.brplay.data.TorrentSearch
+import com.example.mynative.brplay.data.WebStreamExtractor
 import com.example.mynative.brplay.data.defaultPages
 import com.example.mynative.brplay.data.detectMediaSource
 import com.example.mynative.brplay.data.isPortugueseTag
@@ -1949,7 +1961,15 @@ private fun AdminMovieFormView(
     var mediaPickerTab by remember { mutableStateOf<MediaTab?>(null) }
     var showTrailerPicker by remember { mutableStateOf(false) }
     var showTorrentSearch by remember { mutableStateOf(false) }
+    var torrentPickMode by remember { mutableStateOf("video") } // "video" or "audio"
     var torrentEpisodeTargetIndex by remember { mutableStateOf<Int?>(null) }
+    var showSubtitleSearch by remember { mutableStateOf(false) }
+    var subtitleEpisodeTargetIndex by remember { mutableStateOf<Int?>(null) }
+    var snifferPageUrl by remember { mutableStateOf<String?>(null) }
+    var snifferTitle by remember { mutableStateOf("") }
+    var snifferDefaultMode by remember { mutableStateOf("video") }
+    var snifferEpisodeTargetIndex by remember { mutableStateOf<Int?>(null) }
+    var extractingStream by remember { mutableStateOf(false) }
 
     LaunchedEffect(initial.tmdbId, initial.mediaType) {
         val tid = initial.tmdbId
@@ -2219,6 +2239,18 @@ private fun AdminMovieFormView(
                     links = subtitleUrlList,
                     onChange = { subtitleUrlList = it },
                 )
+                Button(
+                    onClick = {
+                        subtitleEpisodeTargetIndex = null
+                        showSubtitleSearch = true
+                    },
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFBF5AF2).copy(alpha = 0.20f)),
+                    modifier = Modifier.fillMaxWidth().height(42.dp),
+                ) {
+                    Icon(Icons.Filled.Subtitles, null, tint = Color(0xFFD08BFF), modifier = Modifier.size(18.dp))
+                    Text("Buscar Legenda PT-BR (OpenSubtitles / YTS-Subs)", color = Color(0xFFD08BFF), fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
+                }
 
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2229,17 +2261,45 @@ private fun AdminMovieFormView(
                     AdminField(externalAudioUrl, { externalAudioUrl = it }, "Áudio externo PT-BR (opcional)", modifier = Modifier.weight(1.7f))
                     AdminField(audioOffsetMsText, { audioOffsetMsText = it }, "Offset ms", modifier = Modifier.weight(0.75f))
                 }
-                Button(
-                    onClick = {
-                        torrentEpisodeTargetIndex = null
-                        showTorrentSearch = true
-                    },
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFA056).copy(alpha = 0.20f)),
-                    modifier = Modifier.fillMaxWidth().height(46.dp),
-                ) {
-                    Icon(Icons.Filled.CloudDownload, null, tint = Color(0xFFFFA056), modifier = Modifier.size(19.dp))
-                    Text("Buscar Fontes (Torrent / Anime / MP4 / MKV)", color = Color(0xFFFFA056), fontWeight = FontWeight.Bold, fontSize = 13.5.sp, modifier = Modifier.padding(start = 6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = {
+                            torrentEpisodeTargetIndex = null
+                            torrentPickMode = "video"
+                            showTorrentSearch = true
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFA056).copy(alpha = 0.20f)),
+                        modifier = Modifier.weight(1.3f).height(46.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                    ) {
+                        Icon(Icons.Filled.CloudDownload, null, tint = Color(0xFFFFA056), modifier = Modifier.size(18.dp))
+                        Text("Buscar Fontes", color = Color(0xFFFFA056), fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(start = 5.dp))
+                    }
+                    Button(
+                        onClick = {
+                            torrentEpisodeTargetIndex = null
+                            torrentPickMode = "audio"
+                            showTorrentSearch = true
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF30D158).copy(alpha = 0.20f)),
+                        modifier = Modifier.weight(1f).height(46.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                    ) {
+                        Icon(Icons.Filled.Audiotrack, null, tint = Color(0xFF5CE67E), modifier = Modifier.size(18.dp))
+                        Text("Buscar Áudio", color = Color(0xFF5CE67E), fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
+                    }
+                }
+                if (extractingStream) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(top = 2.dp),
+                    ) {
+                        CircularProgressIndicator(color = Color(0xFFFFA056), strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                        Text("Extraindo link direto MP4/M3U8...", color = palette.textMid, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2403,7 +2463,17 @@ private fun AdminMovieFormView(
                     ep = ep,
                     onSearchTorrents = {
                         torrentEpisodeTargetIndex = index
+                        torrentPickMode = "video"
                         showTorrentSearch = true
+                    },
+                    onSearchAudio = {
+                        torrentEpisodeTargetIndex = index
+                        torrentPickMode = "audio"
+                        showTorrentSearch = true
+                    },
+                    onSearchSubtitles = {
+                        subtitleEpisodeTargetIndex = index
+                        showSubtitleSearch = true
                     },
                 ) { copy ->
                     if (index in episodes.indices) {
@@ -2455,6 +2525,50 @@ private fun AdminMovieFormView(
         )
     }
 
+    fun applyResolvedStream(
+        streamUrl: String,
+        targetIdx: Int?,
+        mode: String,
+        quality: String,
+        hasPtAudio: Boolean,
+        hasPtSub: Boolean,
+        label: String,
+    ) {
+        val cleanUrl = streamUrl.trim()
+        if (cleanUrl.isBlank()) return
+        if (targetIdx != null && targetIdx in episodes.indices) {
+            val cur = episodes[targetIdx]
+            episodes = episodes.toMutableList().also { list ->
+                list[targetIdx] = if (mode == "audio") {
+                    cur.copy(
+                        externalAudioUrl = cleanUrl,
+                        isDubbed = true,
+                    )
+                } else {
+                    cur.copy(
+                        videoUrls = (listOf(cleanUrl) + cur.videoUrls).distinct(),
+                        resolution = quality.ifBlank { cur.resolution },
+                        isDubbed = hasPtAudio || cur.isDubbed,
+                        isSubtitled = hasPtSub || cur.isSubtitled,
+                    )
+                }
+            }
+            onNotify(if (mode == "audio") "Áudio PT-BR vinculado ao T${cur.season} E${cur.number}!" else "$label salvo no T${cur.season} E${cur.number}!")
+        } else {
+            if (mode == "audio") {
+                externalAudioUrl = cleanUrl
+                dubbed = true
+                onNotify("Áudio externo PT-BR salvo!")
+            } else {
+                videoUrlList = (listOf(cleanUrl) + videoUrlList.filter { it.isNotBlank() }).distinct()
+                if (quality.isNotBlank()) resolution = quality
+                if (hasPtAudio) dubbed = true
+                if (hasPtSub) subtitled = true
+                onNotify("$label salvo como vídeo direto!")
+            }
+        }
+    }
+
     if (showTorrentSearch) {
         val epTarget = torrentEpisodeTargetIndex?.let { idx -> episodes.getOrNull(idx) }
         TorrentSearchSheet(
@@ -2463,43 +2577,141 @@ private fun AdminMovieFormView(
             mediaType = if (initial.mediaType == "tv" || episodes.isNotEmpty()) "tv" else "movie",
             season = epTarget?.season,
             episode = epTarget?.number,
+            initialLanguageFilter = if (torrentPickMode == "audio") SearchLanguageFilter.PT else SearchLanguageFilter.ALL,
+            pickMode = torrentPickMode,
             onPickTorrent = { result ->
                 val idx = torrentEpisodeTargetIndex
+                val mode = torrentPickMode
                 val hasPtAudio = result.hasExplicitAudioPt
                 val hasPtSub = result.hasExplicitSubPt || result.hasMultiSubs
-                if (idx != null && idx in episodes.indices) {
-                    val cur = episodes[idx]
-                    episodes = episodes.toMutableList().also { list ->
-                        list[idx] = if (result.isDirectVideo) {
-                            cur.copy(
-                                videoUrls = (listOf(result.magnetUri) + cur.videoUrls).distinct(),
-                                resolution = result.quality,
-                                isDubbed = hasPtAudio,
-                                isSubtitled = hasPtSub,
-                            )
-                        } else {
-                            cur.copy(
-                                magnetUri = result.magnetUri,
-                                resolution = result.quality,
-                                isDubbed = hasPtAudio,
-                                isSubtitled = hasPtSub,
-                            )
+
+                when {
+                    result.isWebSource -> {
+                        // NEVER write a raw webpage URL into magnetUri!
+                        // Try native OkHttp extraction first; if Cloudflare/JS blocks it, launch WebView StreamSnifferSheet!
+                        scope.launch {
+                            extractingStream = true
+                            val extracted = WebStreamExtractor.extractPlayableUrl(result.magnetUri, maxDepth = 2)
+                            extractingStream = false
+                            if (extracted != null) {
+                                applyResolvedStream(
+                                    streamUrl = extracted.url,
+                                    targetIdx = idx,
+                                    mode = mode,
+                                    quality = result.quality,
+                                    hasPtAudio = hasPtAudio,
+                                    hasPtSub = hasPtSub,
+                                    label = "${extracted.format} (${result.source})",
+                                )
+                            } else {
+                                snifferEpisodeTargetIndex = idx
+                                snifferDefaultMode = mode
+                                snifferTitle = result.title
+                                snifferPageUrl = result.magnetUri
+                                onNotify("Dê play no vídeo dentro da janela para capturar o link real!")
+                            }
                         }
                     }
-                    onNotify("${result.format} preenchido no T${cur.season} E${cur.number} (${result.quality})!")
-                } else {
-                    if (result.isDirectVideo) {
-                        videoUrlList = (listOf(result.magnetUri) + videoUrlList.filter { it.isNotBlank() }).distinct()
-                    } else {
-                        magnet = result.magnetUri
+                    mode == "audio" -> {
+                        if (result.isDirectVideo || result.magnetUri.startsWith("http", true)) {
+                            applyResolvedStream(
+                                streamUrl = result.magnetUri,
+                                targetIdx = idx,
+                                mode = "audio",
+                                quality = result.quality,
+                                hasPtAudio = true,
+                                hasPtSub = hasPtSub,
+                                label = result.format,
+                            )
+                        } else {
+                            onNotify("Para Áudio externo, escolha um link MP4/M3U8 ou um Site Dublado (extraímos o áudio automaticamente).")
+                        }
                     }
-                    resolution = result.quality
-                    dubbed = hasPtAudio
-                    subtitled = hasPtSub
-                    onNotify("${result.format} preenchido (${result.quality} · ${result.indexer.ifBlank { result.source }})!")
+                    result.isDirectVideo -> {
+                        applyResolvedStream(
+                            streamUrl = result.magnetUri,
+                            targetIdx = idx,
+                            mode = "video",
+                            quality = result.quality,
+                            hasPtAudio = hasPtAudio,
+                            hasPtSub = hasPtSub,
+                            label = result.format,
+                        )
+                    }
+                    else -> {
+                        if (idx != null && idx in episodes.indices) {
+                            val cur = episodes[idx]
+                            episodes = episodes.toMutableList().also { list ->
+                                list[idx] = cur.copy(
+                                    magnetUri = result.magnetUri,
+                                    resolution = result.quality,
+                                    isDubbed = hasPtAudio,
+                                    isSubtitled = hasPtSub,
+                                )
+                            }
+                            onNotify("${result.format} preenchido no T${cur.season} E${cur.number} (${result.quality})!")
+                        } else {
+                            magnet = result.magnetUri
+                            resolution = result.quality
+                            dubbed = hasPtAudio
+                            subtitled = hasPtSub
+                            onNotify("${result.format} preenchido (${result.quality} · ${result.indexer.ifBlank { result.source }})!")
+                        }
+                    }
                 }
             },
             onDismiss = { showTorrentSearch = false },
+        )
+    }
+
+    val activeSnifferUrl = snifferPageUrl
+    if (activeSnifferUrl != null) {
+        StreamSnifferSheet(
+            pageUrl = activeSnifferUrl,
+            title = snifferTitle,
+            defaultMode = snifferDefaultMode,
+            onPickStream = { streamUrl, chosenMode ->
+                applyResolvedStream(
+                    streamUrl = streamUrl,
+                    targetIdx = snifferEpisodeTargetIndex,
+                    mode = chosenMode,
+                    quality = "HD",
+                    hasPtAudio = chosenMode == "audio",
+                    hasPtSub = false,
+                    label = WebStreamExtractor.detectFormat(streamUrl),
+                )
+                snifferPageUrl = null
+            },
+            onDismiss = { snifferPageUrl = null },
+        )
+    }
+
+    if (showSubtitleSearch) {
+        val epTarget = subtitleEpisodeTargetIndex?.let { idx -> episodes.getOrNull(idx) }
+        SubtitleSearchSheet(
+            query = title.ifBlank { initial.title },
+            imdbId = imdbId,
+            mediaType = if (initial.mediaType == "tv" || episodes.isNotEmpty()) "tv" else "movie",
+            season = epTarget?.season,
+            episode = epTarget?.number,
+            onPickSubtitle = { sub ->
+                val idx = subtitleEpisodeTargetIndex
+                if (idx != null && idx in episodes.indices) {
+                    val cur = episodes[idx]
+                    episodes = episodes.toMutableList().also { list ->
+                        list[idx] = cur.copy(
+                            subtitleUrls = (listOf(sub.url) + cur.subtitleUrls).distinct(),
+                            isSubtitled = true,
+                        )
+                    }
+                    onNotify("Legenda ${sub.langLabel} adicionada ao T${cur.season} E${cur.number}!")
+                } else {
+                    subtitleUrlList = (listOf(sub.url) + subtitleUrlList.filter { it.isNotBlank() }).distinct()
+                    subtitled = true
+                    onNotify("Legenda ${sub.langLabel} adicionada!")
+                }
+            },
+            onDismiss = { showSubtitleSearch = false },
         )
     }
 }
@@ -2508,6 +2720,8 @@ private fun AdminMovieFormView(
 private fun EpisodeEditor(
     ep: Episode,
     onSearchTorrents: () -> Unit = {},
+    onSearchAudio: () -> Unit = {},
+    onSearchSubtitles: () -> Unit = {},
     onChange: (Episode) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2537,6 +2751,15 @@ private fun EpisodeEditor(
             links = ep.subtitleUrls,
             onChange = { list -> onChange(ep.copy(subtitleUrls = list.filter { it.isNotBlank() })) },
         )
+        Button(
+            onClick = onSearchSubtitles,
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFBF5AF2).copy(alpha = 0.20f)),
+            modifier = Modifier.fillMaxWidth().height(40.dp),
+        ) {
+            Icon(Icons.Filled.Subtitles, null, tint = Color(0xFFD08BFF), modifier = Modifier.size(16.dp))
+            Text("Buscar Legenda PT-BR (T${ep.season} E${ep.number})", color = Color(0xFFD08BFF), fontWeight = FontWeight.Bold, fontSize = 12.5.sp, modifier = Modifier.padding(start = 6.dp))
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AdminField(ep.magnetUri.orEmpty(), { onChange(ep.copy(magnetUri = it.trim().ifBlank { null })) }, "Magnet", modifier = Modifier.weight(1f))
             AdminField(ep.torrentUrl.orEmpty(), { onChange(ep.copy(torrentUrl = it.trim().ifBlank { null })) }, ".torrent", modifier = Modifier.weight(1f))
@@ -2545,14 +2768,27 @@ private fun EpisodeEditor(
             AdminField(ep.externalAudioUrl, { onChange(ep.copy(externalAudioUrl = it.trim())) }, "Áudio externo PT-BR (opcional)", modifier = Modifier.weight(1.7f))
             AdminField(ep.audioOffsetMs.toString(), { onChange(ep.copy(audioOffsetMs = it.trim().toLongOrNull() ?: 0L)) }, "Offset ms", modifier = Modifier.weight(0.75f))
         }
-        Button(
-            onClick = onSearchTorrents,
-            shape = CircleShape,
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFA056).copy(alpha = 0.20f)),
-            modifier = Modifier.fillMaxWidth().height(44.dp),
-        ) {
-            Icon(Icons.Filled.CloudDownload, null, tint = Color(0xFFFFA056), modifier = Modifier.size(18.dp))
-            Text("Buscar T${ep.season} E${ep.number} (Exato • Torrent / MP4 / MKV)", color = Color(0xFFFFA056), fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(start = 6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(
+                onClick = onSearchTorrents,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFA056).copy(alpha = 0.20f)),
+                modifier = Modifier.weight(1.25f).height(44.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp),
+            ) {
+                Icon(Icons.Filled.CloudDownload, null, tint = Color(0xFFFFA056), modifier = Modifier.size(17.dp))
+                Text("Buscar T${ep.season} E${ep.number}", color = Color(0xFFFFA056), fontWeight = FontWeight.Bold, fontSize = 12.5.sp, modifier = Modifier.padding(start = 5.dp))
+            }
+            Button(
+                onClick = onSearchAudio,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF30D158).copy(alpha = 0.20f)),
+                modifier = Modifier.weight(1f).height(44.dp),
+                contentPadding = PaddingValues(horizontal = 8.dp),
+            ) {
+                Icon(Icons.Filled.Audiotrack, null, tint = Color(0xFF5CE67E), modifier = Modifier.size(17.dp))
+                Text("Buscar Áudio", color = Color(0xFF5CE67E), fontWeight = FontWeight.Bold, fontSize = 12.5.sp, modifier = Modifier.padding(start = 4.dp))
+            }
         }
     }
 }
@@ -2832,6 +3068,8 @@ private fun TorrentSearchSheet(
     mediaType: String,
     season: Int?,
     episode: Int?,
+    initialLanguageFilter: SearchLanguageFilter = SearchLanguageFilter.ALL,
+    pickMode: String = "video",
     onPickTorrent: (TorrentResult) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -2839,7 +3077,7 @@ private fun TorrentSearchSheet(
     val hasTargetEpisode = season != null && episode != null
     var searchTerm by remember(query) { mutableStateOf(query) }
     var formatFilter by remember { mutableStateOf("all") }
-    var languageFilter by remember { mutableStateOf(SearchLanguageFilter.ALL) }
+    var languageFilter by remember(initialLanguageFilter) { mutableStateOf(initialLanguageFilter) }
     var includeSeasonPacks by remember { mutableStateOf(false) }
     var results by remember { mutableStateOf<List<TorrentResult>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -2876,16 +3114,24 @@ private fun TorrentSearchSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                if (hasTargetEpisode) "Buscar Episódio · T$season E$episode" else "Buscar Fontes (Multi-Servidor)",
+                when {
+                    pickMode == "audio" && hasTargetEpisode -> "Buscar Áudio PT-BR · T$season E$episode"
+                    pickMode == "audio" -> "Buscar Áudio PT-BR (Extrair de Link/Site)"
+                    hasTargetEpisode -> "Buscar Episódio · T$season E$episode"
+                    else -> "Buscar Fontes (Multi-Servidor)"
+                },
                 color = palette.textHigh,
-                fontSize = 20.sp,
+                fontSize = 19.sp,
                 fontWeight = FontWeight.ExtraBold,
             )
             Text(
-                if (hasTargetEpisode) {
-                    "Mais seeds primeiro • Torrentio, Knaben, Nyaa.si, EZTV, AnimeTosho, TPB, Archive.org, Aniture-PT, AnimesDigital e WCOFlix"
-                } else {
-                    "Mais seeds primeiro • Magnet, Torrent, MP4, MKV, WebM e Sites Dubl./EN"
+                when {
+                    pickMode == "audio" ->
+                        "Escolha um MP4/M3U8 ou Site Dublado (Aniture-PT, AnimesDigital, AnimeFire, GoAnimes, AnimesOnlineCC). Extraímos o link real para usar como áudio!"
+                    hasTargetEpisode ->
+                        "Mais seeds primeiro • Torrentio, Comet, SolidTorrents, Knaben, Nyaa.si, EZTV, AnimeTosho, TPB, Aniture-PT, AnimesDigital, AnimeFire, WCOFlix e VidSrc"
+                    else ->
+                        "Mais seeds primeiro • Magnet, Torrent, MP4, MKV, M3U8 e Sites BR/EN com extração automática"
                 },
                 color = palette.textMid,
                 fontSize = 11.5.sp,
@@ -3151,6 +3397,355 @@ private fun TorrentSearchSheet(
                                     fontWeight = FontWeight.Medium,
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Built-in WebView Stream Sniffer for Cloudflare/JS-protected sites (Aniture-PT, AnimesDigital,
+ * AnimeFire, AnimesOnlineCC, GoAnimes, WCOFlix, etc.).
+ * Intercepts REAL .mp4 / .m3u8 / .mkv / .webm / .mp3 / .m4a network requests live as the video loads,
+ * letting the admin pick any captured stream as Video OR as synced external PT-BR Audio!
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun StreamSnifferSheet(
+    pageUrl: String,
+    title: String,
+    defaultMode: String = "video",
+    onPickStream: (String, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalBrPlayPalette.current
+    var capturedUrls by remember(pageUrl) { mutableStateOf<List<String>>(emptyList()) }
+    var currentUrl by remember(pageUrl) { mutableStateOf(pageUrl) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Capturar Link Real de Vídeo/Áudio",
+                        color = palette.textHigh,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Text(
+                        title.ifBlank { currentUrl },
+                        color = palette.textMid,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, "Fechar", tint = palette.textHigh)
+                }
+            }
+
+            if (capturedUrls.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFFFA056).copy(alpha = 0.14f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        "Navegue e dê play no episódio abaixo — capturamos o link direto (.mp4 / .m3u8) automaticamente!",
+                        color = Color(0xFFFFA056),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF30D158).copy(alpha = 0.12f))
+                        .border(0.8.dp, Color(0xFF30D158).copy(alpha = 0.50f), RoundedCornerShape(12.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        "${capturedUrls.size} link(s) de mídia capturado(s):",
+                        color = Color(0xFF5CE67E),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    capturedUrls.take(3).forEach { stream ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.card)
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                "[${WebStreamExtractor.detectFormat(stream)}] $stream",
+                                color = palette.textHigh,
+                                fontSize = 11.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { onPickStream(stream, "video") },
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (defaultMode == "video") palette.accent else palette.inputBg
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(34.dp),
+                                ) {
+                                    Text("Usar Vídeo", color = if (defaultMode == "video") Color.White else palette.textHigh, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Button(
+                                    onClick = { onPickStream(stream, "audio") },
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (defaultMode == "audio") Color(0xFF30D158) else Color(0xFF30D158).copy(alpha = 0.22f)
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(34.dp),
+                                ) {
+                                    Text("Usar Áudio PT-BR", color = if (defaultMode == "audio") Color.Black else Color(0xFF5CE67E), fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(380.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(0.8.dp, palette.divider, RoundedCornerShape(14.dp)),
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            settings.apply {
+                                javaScriptEnabled = true
+                                domStorageEnabled = true
+                                mediaPlaybackRequiresUserGesture = false
+                                mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                                useWideViewPort = true
+                                loadWithOverviewMode = true
+                            }
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldInterceptRequest(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                ): WebResourceResponse? {
+                                    val reqUrl = request?.url?.toString().orEmpty()
+                                    if (WebStreamExtractor.isDirectVideoUrl(reqUrl)) {
+                                        post {
+                                            if (reqUrl !in capturedUrls) {
+                                                capturedUrls = (listOf(reqUrl) + capturedUrls).take(8)
+                                            }
+                                        }
+                                    }
+                                    return super.shouldInterceptRequest(view, request)
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    super.onPageFinished(view, url)
+                                    if (!url.isNullOrBlank()) currentUrl = url
+                                    // Also inspect DOM <video>/<source> elements directly
+                                    view?.evaluateJavascript(
+                                        """(function(){var out=[];document.querySelectorAll('video,source').forEach(function(el){if(el.src)out.push(el.src);});return JSON.stringify(out);})();"""
+                                    ) { raw ->
+                                        runCatching {
+                                            val matches = Regex("""https?://[^"'\\\]]+""").findAll(raw.orEmpty())
+                                            val found = matches.map { it.value }.filter { WebStreamExtractor.isDirectVideoUrl(it) }.toList()
+                                            if (found.isNotEmpty()) {
+                                                post { capturedUrls = (found + capturedUrls).distinct().take(8) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            loadUrl(pageUrl)
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Free PT-BR subtitle search sheet powered by OpenSubtitles v3, OpenSubtitles REST, and YTS-Subs.
+ */
+@Composable
+private fun SubtitleSearchSheet(
+    query: String,
+    imdbId: String,
+    mediaType: String,
+    season: Int?,
+    episode: Int?,
+    onPickSubtitle: (SubtitleResult) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val palette = LocalBrPlayPalette.current
+    val scope = rememberCoroutineScope()
+    var searchTerm by remember(query) { mutableStateOf(query) }
+    var onlyPt by remember { mutableStateOf(true) }
+    var results by remember { mutableStateOf<List<SubtitleResult>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+
+    suspend fun runSubSearch() {
+        loading = true
+        results = SubtitleSearch.search(
+            query = searchTerm.trim(),
+            imdbId = imdbId.trim(),
+            mediaType = mediaType,
+            season = season,
+            episode = episode,
+            onlyPortuguese = onlyPt,
+        )
+        loading = false
+    }
+
+    LaunchedEffect(onlyPt) { runSubSearch() }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                if (season != null && episode != null) "Buscar Legenda PT-BR · T$season E$episode" else "Buscar Legenda PT-BR",
+                color = palette.textHigh,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Text(
+                "Fontes: OpenSubtitles v3, OpenSubtitles REST e YTS-Subs (PT-BR sempre no topo)",
+                color = palette.textMid,
+                fontSize = 11.5.sp,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                AdminField(searchTerm, { searchTerm = it }, "Título ou IMDb ID", modifier = Modifier.weight(1f))
+                Button(
+                    onClick = { scope.launch { runSubSearch() } },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
+                    modifier = Modifier.height(54.dp),
+                ) {
+                    Icon(Icons.Filled.Search, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(true to "🇧🇷 Só Português", false to "Todos idiomas").forEach { (ptFlag, label) ->
+                    val active = onlyPt == ptFlag
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (active) Color(0xFFBF5AF2).copy(alpha = 0.25f) else palette.card)
+                            .border(0.8.dp, if (active) Color(0xFFD08BFF) else palette.divider, CircleShape)
+                            .clickable { onlyPt = ptFlag }
+                            .padding(horizontal = 13.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            label,
+                            color = if (active) Color(0xFFE0B3FF) else palette.textMid,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+            if (loading) {
+                Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Color(0xFFD08BFF))
+                }
+            } else if (results.isEmpty()) {
+                Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        "Nenhuma legenda encontrada neste filtro. Tente \"Todos idiomas\" ou informe o IMDb ID.",
+                        color = palette.textMid,
+                        fontSize = 13.sp,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().height(320.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(results, key = { it.id }) { sub ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(palette.card)
+                                .border(
+                                    0.8.dp,
+                                    if (sub.isPortugueseBr) Color(0xFF30D158).copy(alpha = 0.65f) else palette.divider,
+                                    RoundedCornerShape(12.dp),
+                                )
+                                .clickable {
+                                    onPickSubtitle(sub)
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    sub.langLabel,
+                                    color = if (sub.isPortuguese) Color(0xFF5CE67E) else palette.textHigh,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                                Text(
+                                    "${sub.source} · ${sub.format}",
+                                    color = palette.accent,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            Text(
+                                sub.label,
+                                color = palette.textMid,
+                                fontSize = 11.5.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }

@@ -131,15 +131,37 @@ fun NativeYouTubePlayer(
                         .mute(if (latestMuted) 1 else 0)
                         .build()
 
+                        val innerWebView = findInnerWebView()
+                        val lockIframeChrome = {
+                            innerWebView?.post {
+                                runCatching {
+                                    innerWebView.evaluateJavascript(
+                                        """(function(){var f=document.querySelector('iframe');if(f){f.style.pointerEvents='none';f.setAttribute('tabindex','-1');}document.body.style.overflow='hidden';document.body.style.margin='0';document.body.style.background='#000';})();""",
+                                        null,
+                                    )
+                                }
+                            }
+                        }
+
                     initialize(
                         object : AbstractYouTubePlayerListener() {
                             override fun onReady(youTubePlayer: YouTubePlayer) {
                                 activePlayer = youTubePlayer
+                                lockIframeChrome()
                                 if (latestMuted) youTubePlayer.mute() else youTubePlayer.unMute()
                                 if (latestPaused) {
                                     youTubePlayer.pause()
                                 } else {
                                     youTubePlayer.play()
+                                    // Secondary autoplay nudge in case Chromium buffered silently on first tick
+                                    postDelayed({
+                                        if (!latestPaused) {
+                                            runCatching {
+                                                if (latestMuted) youTubePlayer.mute() else youTubePlayer.unMute()
+                                                youTubePlayer.play()
+                                            }
+                                        }
+                                    }, 450L)
                                 }
                                 latestOnReady(youTubePlayer)
                             }
@@ -148,6 +170,7 @@ fun NativeYouTubePlayer(
                                 youTubePlayer: YouTubePlayer,
                                 state: PlayerConstants.PlayerState,
                             ) {
+                                lockIframeChrome()
                                 when (state) {
                                     PlayerConstants.PlayerState.PLAYING -> latestOnPlaying(true)
                                     PlayerConstants.PlayerState.PAUSED -> latestOnPlaying(false)

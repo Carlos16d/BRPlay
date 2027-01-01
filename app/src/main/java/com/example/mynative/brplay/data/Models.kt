@@ -85,6 +85,7 @@ data class PlayRequest(
     val isTrailer: Boolean = false,
     val externalAudioUrl: String = "",
     val audioOffsetMs: Long = 0L,
+    val subtitleUrls: List<String> = emptyList(),
 )
 
 fun Movie.isVisibleOnPage(target: String): Boolean =

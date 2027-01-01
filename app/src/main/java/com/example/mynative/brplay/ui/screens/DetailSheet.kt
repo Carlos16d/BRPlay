@@ -125,6 +125,7 @@ import com.example.mynative.brplay.ui.components.LiquidBackdropSlice
 import com.example.mynative.brplay.ui.components.LiquidBackdropState
 import com.example.mynative.brplay.ui.components.logoPositionAlignment
 import com.example.mynative.brplay.ui.theme.LocalBrPlayPalette
+import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -338,6 +339,7 @@ fun DetailSheet(
                                             isTrailer = false,
                                             externalAudioUrl = currentMovie.externalAudioUrl,
                                             audioOffsetMs = currentMovie.audioOffsetMs,
+                                            subtitleUrls = currentMovie.subtitleUrls,
                                         )
                                     )
                                 }
@@ -495,6 +497,7 @@ fun DetailSheet(
                                                     isTrailer = false,
                                                     externalAudioUrl = currentMovie.externalAudioUrl,
                                                     audioOffsetMs = currentMovie.audioOffsetMs,
+                                                    subtitleUrls = currentMovie.subtitleUrls,
                                                 )
                                             )
                                         }
@@ -766,6 +769,7 @@ fun DetailSheet(
                                                     if (url != null) {
                                                         val extAudio = ep.externalAudioUrl.ifBlank { currentMovie.externalAudioUrl }
                                                         val extOffset = if (ep.externalAudioUrl.isNotBlank()) ep.audioOffsetMs else currentMovie.audioOffsetMs
+                                                        val epSubs = (ep.subtitleUrls + currentMovie.subtitleUrls).map { it.trim() }.filter { it.isNotBlank() }.distinct()
                                                         onPlay(
                                                             PlayRequest(
                                                                 url = url,
@@ -773,6 +777,7 @@ fun DetailSheet(
                                                                 isTrailer = false,
                                                                 externalAudioUrl = extAudio,
                                                                 audioOffsetMs = extOffset,
+                                                                subtitleUrls = epSubs,
                                                             )
                                                         )
                                                     }
@@ -980,22 +985,24 @@ private fun InlineTrailerHero(
         directExo?.playWhenReady = !paused
     }
 
+    // Delay revealing the YouTube layer until 950ms AFTER active PLAYING state fires so
+    // YouTube's initial title bar, channel avatar, share link, and watermark fade are NEVER visible!
+    var showLiveYtVideo by remember(trailerUrl) { mutableStateOf(false) }
+    LaunchedEffect(isPlaying, paused, ytError, canAutoPlayYouTube) {
+        if (canAutoPlayYouTube && isPlaying && !paused && ytError == null) {
+            delay(950)
+            showLiveYtVideo = true
+        } else {
+            showLiveYtVideo = false
+        }
+    }
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
             .background(Color(0xFF0A0B0F))
             .clickable(enabled = trailerUrl.isBlank()) { onOpenMain() },
     ) {
-        // Base artwork underneath while loading or if video cannot be embedded
-        if (effectiveArt.isNotBlank()) {
-            AsyncImage(
-                model = effectiveArt,
-                contentDescription = movie.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-
         if (canAutoPlayDirect && directExo != null) {
             AndroidView(
                 factory = { ctx ->
@@ -1009,29 +1016,56 @@ private fun InlineTrailerHero(
                 modifier = Modifier.fillMaxSize(),
             )
         } else if (canAutoPlayYouTube && youtubeId != null && ytError == null) {
-            // Subtle overscan (1.20x) inside clipped hero box pushes YouTube's title bar,
-            // channel avatar, share link, and corner logo completely out of view!
-            key(retryTick) {
-                NativeYouTubePlayer(
-                    videoId = youtubeId,
-                    muted = muted,
-                    paused = paused,
-                    loop = true,
-                    onPlayingChange = { playing -> isPlaying = playing },
-                    onError = { err -> ytError = err.name },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = 1.22f
-                            scaleY = 1.22f
-                        },
-                )
+            // 1.44x clipped overscan pushes YouTube's top title bar, channel icon, share icon,
+            // and bottom-right YouTube logo completely outside the hero viewport!
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { clip = true },
+            ) {
+                key(retryTick) {
+                    NativeYouTubePlayer(
+                        videoId = youtubeId,
+                        muted = muted,
+                        paused = paused,
+                        loop = true,
+                        onPlayingChange = { playing -> isPlaying = playing },
+                        onError = { err -> ytError = err.name },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = 1.44f
+                                scaleY = 1.44f
+                            },
+                    )
+                }
             }
+        }
+
+        // Opaque crisp artwork cover stays ON TOP of YouTube whenever paused, loading, connecting,
+        // or errored — 100% eliminates YouTube's giant play button, title bar & recommendation cards!
+        val showArtCover = when {
+            canAutoPlayDirect -> false
+            canAutoPlayYouTube && ytError == null -> !showLiveYtVideo
+            else -> true
+        }
+        AnimatedVisibility(
+            visible = showArtCover && effectiveArt.isNotBlank(),
+            enter = fadeIn(tween(120)),
+            exit = fadeOut(tween(340)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            AsyncImage(
+                model = effectiveArt,
+                contentDescription = movie.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
 
         // Transparent touch-blocking layer over active trailer so taps ONLY toggle BRPlay
         // play/pause and NEVER wake up YouTube's own controls or share buttons.
-        if ((canAutoPlayDirect || (canAutoPlayYouTube && ytError == null))) {
+        if (canAutoPlayDirect || (canAutoPlayYouTube && ytError == null)) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1042,17 +1076,17 @@ private fun InlineTrailerHero(
             )
         }
 
-        // Sleek BRPlay frosted pause overlay covers YouTube's native pause screen completely!
+        // Sleek BRPlay frosted pause overlay covers paused trailer cleanly!
         AnimatedVisibility(
             visible = paused && (canAutoPlayDirect || (canAutoPlayYouTube && ytError == null)),
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(160)),
+            enter = fadeIn(tween(160)),
+            exit = fadeOut(tween(150)),
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.58f))
+                    .background(Color.Black.copy(alpha = 0.52f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,

@@ -416,10 +416,32 @@ object TorrentSearch {
                         searchArchiveOrgDirectVideos(q, season, episode)
                     } else emptyList()
                 },
-                // 9. PT-BR & EN Streaming Web Sites (animesdigital.org, aniture-pt.com.br, wcoflix.tv)
+                // 9. SolidTorrents API (high-seed movies/series/anime)
                 async {
                     if (cleanQuery.isNotBlank()) {
-                        searchExternalStreamingSites(cleanQuery, isSeries, season, episode)
+                        val q = if (hasTargetEpisode) "$cleanQuery S${sPad}E${ePad}" else cleanQuery
+                        searchSolidTorrents(q, season, episode)
+                    } else emptyList()
+                },
+                // 10. Comet / MediaFusion public Stremio fallback addons (when IMDb ID present)
+                async {
+                    if (cleanImdb.startsWith("tt")) {
+                        searchStremioAddon(
+                            baseUrl = "https://comet.elfhosted.com",
+                            sourceName = "Comet",
+                            imdbId = cleanImdb,
+                            isSeries = isSeries,
+                            season = season,
+                            episode = episode,
+                            query = cleanQuery,
+                        )
+                    } else emptyList()
+                },
+                // 11. PT-BR & EN Streaming Web Sites + REAL MP4/M3U8 extraction!
+                // (aniture-pt.com.br, animesdigital.org, animefire.plus, animesonlinecc.to, goanimes.net, betteranime.net, redecanais, wcoflix.tv, vidsrc)
+                async {
+                    if (cleanQuery.isNotBlank() || cleanImdb.startsWith("tt")) {
+                        searchExternalStreamingSites(cleanQuery, cleanImdb, isSeries, season, episode)
                     } else emptyList()
                 },
             )
@@ -865,97 +887,346 @@ object TorrentSearch {
     }
 
     /**
-     * Discovers direct PT-BR dubbed & EN HD streaming page sources (e.g. animesdigital.org,
-     * aniture-pt.com.br, wcoflix.tv) so dubbed cartoons/animes missing from torrent indexers
-     * remain playable directly inside BRPlay's WebSourcePlayer OR usable as a PT-BR audio source.
+     * SolidTorrents public JSON API — fast broad movie/series/anime index with seeds & sizes.
      */
-    private fun searchExternalStreamingSites(
+    private fun searchSolidTorrents(query: String, season: Int?, episode: Int?): List<TorrentResult> {
+        return runCatching {
+            val enc = URLEncoder.encode(query, "UTF-8")
+            val req = Request.Builder()
+                .url("https://solidtorrents.to/api/v1/search?q=$enc&category=video&sort=seeders")
+                .header("User-Agent", "BRPlay/2.0")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                val arr = root["results"]?.jsonArray ?: return emptyList()
+                arr.take(15).mapNotNull { el ->
+                    val obj = el.jsonObject
+                    val title = obj["title"]?.jsonPrimitive?.content.orEmpty()
+                    val magnet = obj["magnet"]?.jsonPrimitive?.content.orEmpty()
+                    val hash = obj["infohash"]?.jsonPrimitive?.content.orEmpty()
+                    if (title.isBlank() || (magnet.isBlank() && hash.isBlank())) return@mapNotNull null
+                    val seeds = obj["swarm"]?.jsonObject?.get("seeders")?.jsonPrimitive?.intOrNull ?: 0
+                    val bytes = obj["size"]?.jsonPrimitive?.longOrNull ?: 0L
+                    buildEpisodeAwareResult(
+                        rawTitle = title,
+                        sourceName = "SolidTorrents",
+                        magnetUri = magnet.ifBlank { buildMagnet(hash, title) },
+                        infoHash = hash,
+                        size = formatBytes(bytes),
+                        seeders = seeds,
+                        fullText = title,
+                        season = season,
+                        episode = episode,
+                        indexer = "SolidTorrents",
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Generic public Stremio addon fallback (e.g. Comet) supporting both magnet streams & direct URLs.
+     */
+    private fun searchStremioAddon(
+        baseUrl: String,
+        sourceName: String,
+        imdbId: String,
+        isSeries: Boolean,
+        season: Int?,
+        episode: Int?,
         query: String,
+    ): List<TorrentResult> {
+        val endpoint = when {
+            isSeries && season != null && episode != null ->
+                "$baseUrl/stream/series/$imdbId:$season:$episode.json"
+            !isSeries ->
+                "$baseUrl/stream/movie/$imdbId.json"
+            else -> return emptyList()
+        }
+        return runCatching {
+            val req = Request.Builder()
+                .url(endpoint)
+                .header("User-Agent", "BRPlay/2.0")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                val streams = root["streams"]?.jsonArray ?: return emptyList()
+                streams.take(20).mapNotNull { el ->
+                    val obj = el.jsonObject
+                    val hash = obj["infoHash"]?.jsonPrimitive?.content.orEmpty()
+                    val directUrl = obj["url"]?.jsonPrimitive?.content.orEmpty()
+                    if (hash.isBlank() && directUrl.isBlank()) return@mapNotNull null
+                    val name = obj["name"]?.jsonPrimitive?.content.orEmpty()
+                    val title = obj["title"]?.jsonPrimitive?.content
+                        ?: obj["description"]?.jsonPrimitive?.content.orEmpty()
+                    val firstLine = title.lines().firstOrNull { it.isNotBlank() }?.trim().orEmpty().ifBlank { query }
+                    val fileIdx = obj["fileIdx"]?.jsonPrimitive?.intOrNull
+                    val finalUri = if (hash.isNotBlank()) buildMagnet(hash, firstLine, fileIdx) else directUrl
+                    val fmtOverride = if (hash.isBlank() && directUrl.startsWith("http")) {
+                        WebStreamExtractor.detectFormat(directUrl)
+                    } else null
+                    buildEpisodeAwareResult(
+                        rawTitle = firstLine,
+                        sourceName = name.lineSequence().firstOrNull()?.trim().orEmpty().ifBlank { sourceName },
+                        magnetUri = finalUri,
+                        infoHash = hash,
+                        size = parseSize(title),
+                        seeders = parseSeeders(title),
+                        fullText = "$name\n$title",
+                        formatOverride = fmtOverride,
+                        season = season,
+                        episode = episode,
+                        fileIdx = fileIdx,
+                        indexer = parseIndexer(title).ifBlank { sourceName },
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Discovers direct PT-BR dubbed & EN HD streams across Brazilian and international sites:
+     * aniture-pt.com.br, animesdigital.org, animefire.plus, animesonlinecc.to, goanimes.net,
+     * betteranime.net, redecanais, wcoflix.tv, and vidsrc.cc.
+     *
+     * Proactively runs WebStreamExtractor on top episode URLs so REAL .mp4 / .m3u8 links surface
+     * immediately as MP4/M3U8 direct streams instead of raw webpages!
+     */
+    private suspend fun searchExternalStreamingSites(
+        query: String,
+        imdbId: String,
         isSeries: Boolean,
         season: Int?,
         episode: Int?,
     ): List<TorrentResult> {
-        val slug = query.lowercase(Locale.US)
-            .replace(Regex("[áàâãä]"), "a")
-            .replace(Regex("[éèêë]"), "e")
-            .replace(Regex("[íìîï]"), "i")
-            .replace(Regex("[óòôõö]"), "o")
-            .replace(Regex("[úùûü]"), "u")
-            .replace("ç", "c")
-            .replace(Regex("[^a-z0-9]+"), "-")
-            .trim('-')
-        val enc = URLEncoder.encode(query, "UTF-8")
+        val slug = WebStreamExtractor.buildSlug(query)
+        val enc = WebStreamExtractor.urlEncode(query)
         val sNum = season ?: 1
-        val ePad = episode?.let { String.format(Locale.US, "%02d", it) }
-        val results = mutableListOf<TorrentResult>()
+        val eNum = episode
+        val ePad = eNum?.let { String.format(Locale.US, "%02d", it) }
 
-        // 1. Aniture-PT (PT-BR Dublado exact episode slug pattern, e.g. /episodios/ben-10-1x01-dublado-online/)
-        val anitureUrl = if (isSeries && episode != null && ePad != null && slug.isNotBlank()) {
-            "https://aniture-pt.com.br/episodios/${slug}-${sNum}x${ePad}-dublado-online/"
-        } else {
-            "https://aniture-pt.com.br/?s=$enc"
-        }
-        val anitureLabel = if (isSeries && episode != null && ePad != null) {
-            "$query ${sNum}x${ePad} Dublado (Aniture-PT)"
-        } else {
-            "$query Dublado — Buscar no Aniture-PT"
-        }
-        results += TorrentResult(
-            title = anitureLabel,
-            quality = "HD",
-            size = "Stream Web",
-            seeders = 50,
-            source = "Aniture-PT",
-            magnetUri = anitureUrl,
-            format = "WEB",
-            indexer = "aniture-pt.com.br",
-            allLanguages = listOf("🇧🇷 Português (BR)"),
-            audioLanguages = listOf("🇧🇷 Português (BR)"),
-            isDubbedTag = true,
-            hasExplicitAudioPt = true,
-            isExactEpisodeMatch = isSeries && episode != null,
+        data class SiteCandidate(
+            val label: String,
+            val url: String,
+            val source: String,
+            val domain: String,
+            val quality: String,
+            val isPt: Boolean,
+            val isExactEp: Boolean,
+            val tryExtract: Boolean,
+            val searchPageUrl: String? = null,
         )
 
-        // 2. AnimesDigital (PT-BR Dublado anime catalog)
-        val adUrl = "https://animesdigital.org/?s=$enc"
-        results += TorrentResult(
-            title = "$query Dublado / Legendado — AnimesDigital",
-            quality = "HD",
-            size = "Stream Web",
-            seeders = 45,
-            source = "AnimesDigital",
-            magnetUri = adUrl,
-            format = "WEB",
-            indexer = "animesdigital.org",
-            allLanguages = listOf("🇧🇷 Português (BR)"),
-            audioLanguages = listOf("🇧🇷 Português (BR)"),
-            isDubbedTag = true,
-            hasExplicitAudioPt = true,
-            isExactEpisodeMatch = false,
-        )
+        val candidates = mutableListOf<SiteCandidate>()
+        if (query.isNotBlank()) {
+            // 1. Aniture-PT (PT-BR Dublado)
+            val anitureUrl = if (isSeries && ePad != null && slug.isNotBlank()) {
+                "https://aniture-pt.com.br/episodios/${slug}-${sNum}x${ePad}-dublado-online/"
+            } else {
+                "https://aniture-pt.com.br/?s=$enc"
+            }
+            candidates += SiteCandidate(
+                label = if (isSeries && ePad != null) "$query ${sNum}x${ePad} Dublado (Aniture-PT)" else "$query Dublado (Aniture-PT)",
+                url = anitureUrl,
+                source = "Aniture-PT",
+                domain = "aniture-pt.com.br",
+                quality = "HD",
+                isPt = true,
+                isExactEp = isSeries && ePad != null,
+                tryExtract = true,
+                searchPageUrl = if (isSeries && ePad != null) null else "https://aniture-pt.com.br/?s=$enc",
+            )
 
-        // 3. WCOFlix (HD English anime & cartoons — great HD video pairing with PT-BR audio!)
-        val wcoUrl = if (slug.isNotBlank()) {
-            "https://www.wcoflix.tv/anime/$slug/?season=all"
-        } else {
-            "https://www.wcoflix.tv/search"
+            // 2. AnimesDigital (PT-BR Dublado / Legendado)
+            candidates += SiteCandidate(
+                label = "$query Dublado / Leg. (AnimesDigital)",
+                url = "https://animesdigital.org/?s=$enc",
+                source = "AnimesDigital",
+                domain = "animesdigital.org",
+                quality = "HD",
+                isPt = true,
+                isExactEp = false,
+                tryExtract = true,
+                searchPageUrl = "https://animesdigital.org/?s=$enc",
+            )
+
+            // 3. AnimeFire (PT-BR)
+            val animeFireUrl = if (isSeries && eNum != null && slug.isNotBlank()) {
+                "https://animefire.plus/animes/${slug}-dublado/$eNum"
+            } else {
+                "https://animefire.plus/pesquisar/$slug"
+            }
+            candidates += SiteCandidate(
+                label = if (isSeries && eNum != null) "$query Ep $eNum Dublado (AnimeFire)" else "$query (AnimeFire PT-BR)",
+                url = animeFireUrl,
+                source = "AnimeFire",
+                domain = "animefire.plus",
+                quality = "HD",
+                isPt = true,
+                isExactEp = isSeries && eNum != null,
+                tryExtract = true,
+                searchPageUrl = "https://animefire.plus/pesquisar/$slug",
+            )
+
+            // 4. AnimesOnlineCC (PT-BR)
+            val aoccUrl = if (isSeries && eNum != null && slug.isNotBlank()) {
+                "https://animesonlinecc.to/episodio/${slug}-episodio-$eNum/"
+            } else {
+                "https://animesonlinecc.to/?s=$enc"
+            }
+            candidates += SiteCandidate(
+                label = if (isSeries && eNum != null) "$query Ep $eNum (AnimesOnlineCC)" else "$query (AnimesOnlineCC PT-BR)",
+                url = aoccUrl,
+                source = "AnimesOnlineCC",
+                domain = "animesonlinecc.to",
+                quality = "HD",
+                isPt = true,
+                isExactEp = isSeries && eNum != null,
+                tryExtract = true,
+                searchPageUrl = "https://animesonlinecc.to/?s=$enc",
+            )
+
+            // 5. GoAnimes (PT-BR)
+            candidates += SiteCandidate(
+                label = "$query (GoAnimes PT-BR)",
+                url = "https://goanimes.net/?s=$enc",
+                source = "GoAnimes",
+                domain = "goanimes.net",
+                quality = "HD",
+                isPt = true,
+                isExactEp = false,
+                tryExtract = true,
+                searchPageUrl = "https://goanimes.net/?s=$enc",
+            )
+
+            // 6. BetterAnime (PT-BR)
+            candidates += SiteCandidate(
+                label = "$query (BetterAnime PT-BR)",
+                url = "https://betteranime.net/pesquisa?titulo=$enc",
+                source = "BetterAnime",
+                domain = "betteranime.net",
+                quality = "FHD",
+                isPt = true,
+                isExactEp = false,
+                tryExtract = false,
+            )
+
+            // 7. RedeCanais (PT-BR Movies/Series/Cartoons)
+            candidates += SiteCandidate(
+                label = "$query Dublado (RedeCanais)",
+                url = "https://redecanais.ps/search.php?keywords=$enc",
+                source = "RedeCanais",
+                domain = "redecanais.ps",
+                quality = "HD",
+                isPt = true,
+                isExactEp = false,
+                tryExtract = false,
+            )
+
+            // 8. WCOFlix (HD English — ideal pairing with external PT-BR audio!)
+            val wcoUrl = if (slug.isNotBlank()) {
+                "https://www.wcoflix.tv/anime/$slug/?season=all"
+            } else {
+                "https://www.wcoflix.tv/search"
+            }
+            candidates += SiteCandidate(
+                label = "$query (HD Inglês — WCOFlix)",
+                url = wcoUrl,
+                source = "WCOFlix",
+                domain = "wcoflix.tv",
+                quality = "FHD",
+                isPt = false,
+                isExactEp = false,
+                tryExtract = true,
+            )
         }
-        results += TorrentResult(
-            title = "$query (HD Inglês) — WCOFlix",
-            quality = "FHD",
-            size = "Stream Web",
-            seeders = 40,
-            source = "WCOFlix",
-            magnetUri = wcoUrl,
-            format = "WEB",
-            indexer = "wcoflix.tv",
-            allLanguages = listOf("🇬🇧 Inglês"),
-            audioLanguages = listOf("🇬🇧 Inglês"),
-            isDubbedTag = false,
-            hasExplicitAudioPt = false,
-            isExactEpisodeMatch = false,
-        )
 
-        return results
+        // 9. VidSrc (EN/Multi HD movies & series by IMDb ID)
+        if (imdbId.startsWith("tt")) {
+            val vidSrcUrl = if (isSeries && eNum != null) {
+                "https://vidsrc.cc/v2/embed/tv/$imdbId/$sNum/$eNum"
+            } else {
+                "https://vidsrc.cc/v2/embed/movie/$imdbId"
+            }
+            candidates += SiteCandidate(
+                label = if (isSeries && eNum != null) "${query.ifBlank { imdbId }} T${sNum}E${eNum} (VidSrc HD)" else "${query.ifBlank { imdbId }} (VidSrc HD)",
+                url = vidSrcUrl,
+                source = "VidSrc",
+                domain = "vidsrc.cc",
+                quality = "FHD",
+                isPt = false,
+                isExactEp = isSeries && eNum != null,
+                tryExtract = false,
+            )
+        }
+
+        // Probe top sites in parallel for REAL extracted .mp4 / .m3u8 URLs!
+        return coroutineScope {
+            candidates.map { c ->
+                async {
+                    val out = mutableListOf<TorrentResult>()
+                    var extractedStream: ExtractedStream? = null
+
+                    if (c.tryExtract) {
+                        // First try direct URL extraction
+                        extractedStream = runCatching {
+                            WebStreamExtractor.extractPlayableUrl(c.url, maxDepth = 1)
+                        }.getOrNull()
+
+                        // If it was a search page and nothing found yet, follow top episode page
+                        if (extractedStream == null && c.searchPageUrl != null) {
+                            val epPages = runCatching {
+                                WebStreamExtractor.discoverEpisodePages(c.searchPageUrl, query, season, episode, limit = 2)
+                            }.getOrDefault(emptyList())
+                            for (epPage in epPages) {
+                                extractedStream = runCatching {
+                                    WebStreamExtractor.extractPlayableUrl(epPage, maxDepth = 1)
+                                }.getOrNull()
+                                if (extractedStream != null) break
+                            }
+                        }
+                    }
+
+                    val langs = if (c.isPt) listOf("🇧🇷 Português (BR)") else listOf("🇬🇧 Inglês")
+                    if (extractedStream != null) {
+                        out += TorrentResult(
+                            title = "${c.label} [Link Direto ${extractedStream.format}]",
+                            quality = c.quality,
+                            size = "Stream ${extractedStream.format}",
+                            seeders = 90,
+                            source = c.source,
+                            magnetUri = extractedStream.url,
+                            format = extractedStream.format,
+                            indexer = c.domain,
+                            allLanguages = langs,
+                            audioLanguages = langs,
+                            isDubbedTag = c.isPt,
+                            hasExplicitAudioPt = c.isPt,
+                            isExactEpisodeMatch = c.isExactEp,
+                        )
+                    } else {
+                        // Fallback WEB page marker — Admin will auto-extract or launch StreamSnifferSheet (NEVER saved to magnetUri!)
+                        out += TorrentResult(
+                            title = c.label,
+                            quality = c.quality,
+                            size = "Extrair link",
+                            seeders = 35,
+                            source = c.source,
+                            magnetUri = c.url,
+                            format = "WEB",
+                            indexer = c.domain,
+                            allLanguages = langs,
+                            audioLanguages = langs,
+                            isDubbedTag = c.isPt,
+                            hasExplicitAudioPt = c.isPt,
+                            isExactEpisodeMatch = c.isExactEp,
+                        )
+                    }
+                    out
+                }
+            }.awaitAll().flatten()
+        }
     }
 }
