@@ -1225,7 +1225,6 @@ private fun TrackPickerRow(label: String, selected: Boolean, onClick: () -> Unit
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -1233,43 +1232,6 @@ private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Uni
     var muted by remember(videoId) { mutableStateOf(false) }
     var controlsVisible by remember(videoId) { mutableStateOf(true) }
     var embedFailed by remember(videoId) { mutableStateOf(false) }
-    var webViewRef by remember(videoId) { mutableStateOf<WebView?>(null) }
-
-    val html = remember(videoId) {
-        """
-        <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-        <style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000;}
-        #player,iframe{position:absolute;inset:0;width:100%;height:100%;border:0;}</style>
-        </head><body>
-        <div id="player"></div>
-        <script>
-        var tag=document.createElement('script');tag.src='https://www.youtube.com/iframe_api';
-        document.head.appendChild(tag);
-        var player;
-        function onYouTubeIframeAPIReady(){
-          player=new YT.Player('player',{
-            videoId:'$videoId',
-            host:'https://www.youtube-nocookie.com',
-            playerVars:{autoplay:1,mute:0,controls:0,modestbranding:1,rel:0,iv_load_policy:3,playsinline:1,enablejsapi:1,origin:'https://www.youtube-nocookie.com'},
-            events:{
-              onReady:function(e){try{e.target.playVideo();}catch(_){}},
-              onError:function(e){if(window.BRPlayYT&&window.BRPlayYT.onError){window.BRPlayYT.onError(String(e.data));}}
-            }
-          });
-        }
-        window.brSetState=function(p,m){
-          if(!player)return;
-          try{if(m)player.mute();else player.unMute();}catch(_){}
-          try{if(p)player.pauseVideo();else player.playVideo();}catch(_){}
-        };
-        </script></body></html>
-        """.trimIndent()
-    }
-
-    LaunchedEffect(webViewRef, paused, muted) {
-        val wv = webViewRef ?: return@LaunchedEffect
-        wv.evaluateJavascript("window.brSetState && window.brSetState($paused, $muted);", null)
-    }
 
     LaunchedEffect(controlsVisible, paused) {
         if (controlsVisible && !paused) {
@@ -1317,45 +1279,13 @@ private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Uni
                 }
             }
         } else {
-            AndroidView(
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
-                        setBackgroundColor(android.graphics.Color.BLACK)
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        settings.userAgentString = settings.userAgentString + " Mobile"
-                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        addJavascriptInterface(
-                            object {
-                                @android.webkit.JavascriptInterface
-                                fun onError(code: String) {
-                                    post { embedFailed = true }
-                                }
-                            },
-                            "BRPlayYT",
-                        )
-                        webChromeClient = object : WebChromeClient() {
-                            override fun getDefaultVideoPoster(): android.graphics.Bitmap? =
-                                android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
-                        }
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                                val u = request?.url?.toString().orEmpty()
-                                return !u.contains("youtube") && !u.contains("googlevideo") && !u.contains("ytimg")
-                            }
-                        }
-                        loadDataWithBaseURL("https://www.youtube-nocookie.com/", html, "text/html", "utf-8", null)
-                        webViewRef = this
-                    }
-                },
+            NativeYouTubePlayer(
+                videoId = videoId,
+                muted = muted,
+                paused = paused,
+                loop = false,
+                onError = { embedFailed = true },
                 modifier = Modifier.fillMaxSize(),
-                onRelease = { webView ->
-                    webViewRef = null
-                    webView.stopLoading()
-                    webView.destroy()
-                },
             )
         }
 

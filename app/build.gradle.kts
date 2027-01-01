@@ -127,4 +127,7 @@ dependencies {
     implementation("org.libtorrent4j:libtorrent4j-android-arm:2.1.0-38")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     implementation("org.videolan.android:libvlc-all:3.5.1")
+
+    // Native hardware-accelerated YouTube trailer player (replaces fragile raw WebView iframe)
+    implementation("com.pierfrancescosoffritti.androidyoutubeplayer:core:12.1.1")
 }

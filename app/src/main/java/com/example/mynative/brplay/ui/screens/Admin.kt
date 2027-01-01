@@ -251,6 +251,8 @@ fun AdminScreen(
         ) { page ->
             when (page) {
                 AdminPage.Menu -> AdminMenuView(
+                    banner = banner,
+                    movies = existing,
                     movieCount = existing.size,
                     profileCount = profiles.size,
                     pageCount = safePages.size,
@@ -260,6 +262,12 @@ fun AdminScreen(
                     onOpenAddWizard = { navigate(AdminPage.AddWizard) },
                     onOpenEditContent = { navigate(AdminPage.EditContent) },
                     onOpenAvatars = { navigate(AdminPage.Avatars) },
+                    onQuickEditMovie = { movie ->
+                        editingMovie = movie
+                        editingSeasons = emptyList()
+                        returnFromForm = AdminPage.Menu
+                        navigate(AdminPage.MovieForm)
+                    },
                 )
 
                 AdminPage.Banner -> AdminBannerEditor(
@@ -384,6 +392,8 @@ private fun AdminSectionCard(
 
 @Composable
 private fun AdminMenuView(
+    banner: Banner,
+    movies: List<Movie>,
     movieCount: Int,
     profileCount: Int,
     pageCount: Int,
@@ -393,101 +403,344 @@ private fun AdminMenuView(
     onOpenAddWizard: () -> Unit,
     onOpenEditContent: () -> Unit,
     onOpenAvatars: () -> Unit,
+    onQuickEditMovie: (Movie) -> Unit,
 ) {
     val palette = LocalBrPlayPalette.current
+    val totalEpisodes = remember(movies) { movies.sumOf { it.episodes.size } }
+    val missingLinksCount = remember(movies) {
+        movies.count { m ->
+            val hasMain = m.videoUrls.any { it.isNotBlank() } || !m.magnetUri.isNullOrBlank() || !m.torrentUrl.isNullOrBlank()
+            val hasEp = m.episodes.any { e -> e.videoUrls.any { it.isNotBlank() } || !e.magnetUri.isNullOrBlank() || !e.torrentUrl.isNullOrBlank() }
+            !hasMain && !hasEp
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        // Live Featured Banner Preview Card
         item {
-            Column(Modifier.padding(bottom = 8.dp)) {
-                Text(
-                    "Central do Catálogo",
-                    color = palette.textHigh,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.6).sp,
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(176.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(palette.card)
+                    .border(0.85.dp, palette.divider, RoundedCornerShape(22.dp))
+                    .clickable(onClick = onOpenBanner),
+            ) {
+                val previewArt = banner.imageUrl.ifBlank { movies.firstOrNull()?.backdropUrl.orEmpty() }
+                if (previewArt.isNotBlank()) {
+                    AsyncImage(
+                        model = previewArt,
+                        contentDescription = "Banner Principal",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Black.copy(alpha = 0.25f),
+                                0.55f to Color.Black.copy(alpha = 0.45f),
+                                1.0f to Color.Black.copy(alpha = 0.90f),
+                            )
+                        )
                 )
-                Text(
-                    "Controle banner, páginas, capas, logos e temporadas",
-                    color = palette.textMid,
-                    fontSize = 14.sp,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(12.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.60f))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        "BANNER DA HOME",
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.5.sp,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            banner.title.ifBlank { "Sem banner definido" },
+                            color = Color.White,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            if (banner.trailerUrl.isNotBlank()) "Trailer ativo • Toque para editar" else "Toque para definir capa, logo e trailer",
+                            color = Color.White.copy(alpha = 0.78f),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White)
+                            .padding(horizontal = 13.dp, vertical = 7.dp),
+                    ) {
+                        Text("Editar", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                    }
+                }
             }
         }
 
-        // Quick Stats Strip
+        // Bento 2x2 KPI Grid
         item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StatChip("$movieCount", "Títulos", Modifier.weight(1f))
-                StatChip("$pageCount", "Páginas", Modifier.weight(1f))
-                StatChip("$carouselCount", "Carrosséis", Modifier.weight(1f))
-                StatChip("$profileCount", "Perfis", Modifier.weight(1f))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatChip("$movieCount", "Títulos no catálogo", Modifier.weight(1f), tint = palette.accent)
+                    StatChip("$totalEpisodes", "Episódios", Modifier.weight(1f), tint = Color(0xFF64D2FF))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StatChip("$pageCount / $carouselCount", "Páginas / Seções", Modifier.weight(1f), tint = Color(0xFFBF5AF2))
+                    StatChip(
+                        if (missingLinksCount > 0) "$missingLinksCount sem link" else "$profileCount perfis",
+                        if (missingLinksCount > 0) "Pendências" else "Ativos",
+                        Modifier.weight(1f),
+                        tint = if (missingLinksCount > 0) Color(0xFFFFA056) else Color(0xFF30D158),
+                    )
+                }
             }
         }
 
-        item { Spacer(Modifier.height(2.dp)) }
+        // Primary 2-column Studio Action Grid
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AdminStudioTile(
+                        title = "Adicionar",
+                        subtitle = "TMDB + Trailer + Links",
+                        icon = Icons.Filled.Add,
+                        accent = palette.accent,
+                        highlighted = true,
+                        onClick = onOpenAddWizard,
+                        modifier = Modifier.weight(1f),
+                    )
+                    AdminStudioTile(
+                        title = "Catálogo",
+                        subtitle = "Editar capas e episódios",
+                        icon = Icons.Filled.Edit,
+                        accent = Color(0xFF64D2FF),
+                        onClick = onOpenEditContent,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AdminStudioTile(
+                        title = "Páginas",
+                        subtitle = "Seções e carrosséis",
+                        icon = Icons.Filled.Folder,
+                        accent = Color(0xFFBF5AF2),
+                        onClick = onOpenPages,
+                        modifier = Modifier.weight(1f),
+                    )
+                    AdminStudioTile(
+                        title = "Perfis",
+                        subtitle = "Avatares e nomes",
+                        icon = Icons.Filled.Person,
+                        accent = Color(0xFF30D158),
+                        onClick = onOpenAvatars,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
 
-        item {
-            AdminMenuCard(
-                title = "Adicionar Filmes / Séries",
-                desc = "Assistente guiado com TMDB, capa, logo e temporadas",
-                icon = Icons.Filled.VideoLibrary,
-                accentBg = true,
-                onClick = onOpenAddWizard,
-            )
+        // Quick 1-tap recent catalog strip
+        if (movies.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Edição rápida", color = palette.textHigh, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(
+                            "Ver todos",
+                            color = palette.accent,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.clickable(onClick = onOpenEditContent),
+                        )
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(movies.take(12), key = { it.id ?: it.title }) { m ->
+                            val hasLink = m.videoUrls.any { it.isNotBlank() } ||
+                                !m.magnetUri.isNullOrBlank() ||
+                                m.episodes.any { e -> e.videoUrls.any { it.isNotBlank() } || !e.magnetUri.isNullOrBlank() }
+                            Column(
+                                modifier = Modifier
+                                    .width(104.dp)
+                                    .clickable { onQuickEditMovie(m) },
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(0.67f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(palette.card)
+                                        .border(0.75.dp, palette.divider, RoundedCornerShape(12.dp)),
+                                ) {
+                                    AsyncImage(
+                                        model = m.imageUrl,
+                                        contentDescription = m.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                    if (!hasLink) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(5.dp)
+                                                .size(9.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFFFFA056)),
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomStart)
+                                            .padding(5.dp)
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(Color.Black.copy(alpha = 0.72f))
+                                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            if (m.episodes.isNotEmpty()) "${m.episodes.size} ep" else m.resolution.ifBlank { "HD" },
+                                            color = Color.White,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
+                                }
+                                Text(
+                                    m.title,
+                                    color = palette.textHigh,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
-        item {
-            AdminMenuCard(
-                title = "Editar Conteúdos",
-                desc = "Trocar capa, logo, visibilidade, páginas e episódios",
-                icon = Icons.Filled.Edit,
-                onClick = onOpenEditContent,
-            )
-        }
-        item {
-            AdminMenuCard(
-                title = "Banner Principal",
-                desc = "Capa, logo e vídeo destaque da Home",
-                icon = Icons.Filled.Movie,
-                onClick = onOpenBanner,
-            )
-        }
-        item {
-            AdminMenuCard(
-                title = "Páginas e Carrosséis",
-                desc = "Criar seções separadas para Home, Séries, Filmes...",
-                icon = Icons.Filled.Folder,
-                onClick = onOpenPages,
-            )
-        }
-        item {
-            AdminMenuCard(
-                title = "Perfis e Avatares",
-                desc = "Editar rostos, renomear, criar ou excluir perfis",
-                icon = Icons.Filled.Person,
-                onClick = onOpenAvatars,
-            )
-        }
+
         item { Spacer(Modifier.height(24.dp)) }
     }
 }
 
 @Composable
-private fun StatChip(value: String, label: String, modifier: Modifier = Modifier) {
+private fun AdminStudioTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    highlighted: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val palette = LocalBrPlayPalette.current
     Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                if (highlighted) {
+                    Brush.linearGradient(listOf(accent, accent.copy(alpha = 0.78f)))
+                } else {
+                    Brush.linearGradient(listOf(palette.card, palette.card))
+                }
+            )
+            .border(
+                0.85.dp,
+                if (highlighted) Color.White.copy(alpha = 0.25f) else palette.divider,
+                RoundedCornerShape(20.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (highlighted) Color.White.copy(alpha = 0.22f) else accent.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = if (highlighted) Color.White else accent, modifier = Modifier.size(21.dp))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                title,
+                color = if (highlighted) Color.White else palette.textHigh,
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+            )
+            Text(
+                subtitle,
+                color = if (highlighted) Color.White.copy(alpha = 0.86f) else palette.textMid,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatChip(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    tint: Color? = null,
+) {
+    val palette = LocalBrPlayPalette.current
+    val resolvedTint = tint ?: palette.accent
+    Row(
         modifier
             .clip(RoundedCornerShape(16.dp))
             .background(palette.card)
-            .border(0.7.dp, palette.divider, RoundedCornerShape(16.dp))
-            .padding(vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .border(0.75.dp, palette.divider, RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(value, color = palette.accent, fontSize = 19.sp, fontWeight = FontWeight.Black)
-        Text(label, color = palette.textMid, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Box(
+            Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(resolvedTint)
+        )
+        Column {
+            Text(value, color = palette.textHigh, fontSize = 16.sp, fontWeight = FontWeight.Black, maxLines = 1)
+            Text(label, color = palette.textMid, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -1491,12 +1744,16 @@ private fun AdminEditContentView(
         }
         items(visibleList, key = { it.id ?: it.title }) { m ->
             val seasonCount = m.episodes.map { it.season.coerceAtLeast(1) }.distinct().size
+            val hasPlayable = m.videoUrls.any { it.isNotBlank() } ||
+                !m.magnetUri.isNullOrBlank() ||
+                !m.torrentUrl.isNullOrBlank() ||
+                m.episodes.any { e -> e.videoUrls.any { it.isNotBlank() } || !e.magnetUri.isNullOrBlank() || !e.torrentUrl.isNullOrBlank() }
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .background(palette.card)
-                    .border(0.7.dp, palette.divider, RoundedCornerShape(16.dp))
+                    .border(0.75.dp, palette.divider, RoundedCornerShape(18.dp))
                     .clickable { onEditMovie(m) }
                     .padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1505,19 +1762,48 @@ private fun AdminEditContentView(
                 AsyncImage(
                     m.imageUrl,
                     m.title,
-                    Modifier.width(50.dp).height(74.dp).clip(RoundedCornerShape(10.dp)).background(palette.inputBg),
+                    Modifier.width(56.dp).height(82.dp).clip(RoundedCornerShape(12.dp)).background(palette.inputBg),
                     contentScale = ContentScale.Crop,
                 )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(m.title, color = palette.textHigh, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(m.title, color = palette.textHigh, fontSize = 15.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val extraPages = if (m.visibleIn.isNotEmpty()) " + ${m.visibleIn.joinToString(", ")}" else ""
                     Text("${m.pageName}$extraPages → ${m.section}", color = palette.textMid, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (m.episodes.isNotEmpty()) {
-                        Text("$seasonCount temp. · ${m.episodes.size} ep.", color = palette.accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (m.episodes.isNotEmpty()) {
+                            Box(
+                                Modifier.clip(RoundedCornerShape(5.dp)).background(Color(0xFF64D2FF).copy(alpha = 0.16f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Text("${seasonCount}T · ${m.episodes.size}E", color = Color(0xFF64D2FF), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        } else if (m.resolution.isNotBlank()) {
+                            Box(
+                                Modifier.clip(RoundedCornerShape(5.dp)).background(Color.White.copy(alpha = 0.10f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Text(m.resolution.uppercase(), color = palette.textHigh, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                        if (m.isDubbed) {
+                            Box(
+                                Modifier.clip(RoundedCornerShape(5.dp)).background(Color(0xFF30D158).copy(alpha = 0.18f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Text("PT-BR", color = Color(0xFF30D158), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                        if (!hasPlayable) {
+                            Box(
+                                Modifier.clip(RoundedCornerShape(5.dp)).background(Color(0xFFFFA056).copy(alpha = 0.20f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Text("SEM LINK", color = Color(0xFFFFA056), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
                     }
                 }
+                IconButton(onClick = { onEditMovie(m) }) {
+                    Icon(Icons.Filled.Edit, "Editar", tint = palette.accent, modifier = Modifier.size(20.dp))
+                }
                 IconButton(onClick = { m.id?.let { onDeleteMovie(it, m.title) } }) {
-                    Icon(Icons.Filled.Delete, "Apagar", tint = Color(0xFFFF453A))
+                    Icon(Icons.Filled.Delete, "Apagar", tint = Color(0xFFFF453A), modifier = Modifier.size(20.dp))
                 }
             }
         }

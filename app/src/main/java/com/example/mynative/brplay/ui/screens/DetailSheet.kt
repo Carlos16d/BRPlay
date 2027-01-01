@@ -114,6 +114,7 @@ import com.example.mynative.brplay.data.detectedSubtitleLanguages
 import com.example.mynative.brplay.data.firstPlayableUrl
 import com.example.mynative.brplay.data.isPortugueseTag
 import com.example.mynative.brplay.data.prioritizePortuguese
+import com.example.mynative.brplay.player.NativeYouTubePlayer
 import com.example.mynative.brplay.player.extractYouTubeId
 import com.example.mynative.brplay.ui.components.FrostedBackdropVeil
 import com.example.mynative.brplay.ui.components.LiquidBackdropSlice
@@ -852,21 +853,13 @@ private fun InlineTrailerHero(
 
     var muted by remember(trailerUrl) { mutableStateOf(true) }
     var paused by remember(trailerUrl) { mutableStateOf(false) }
-    var ytPlaying by remember(trailerUrl) { mutableStateOf(false) }
     var ytFailed by remember(trailerUrl) { mutableStateOf(false) }
-    var ytWebView by remember(trailerUrl) { mutableStateOf<WebView?>(null) }
 
     val effectiveArt = remember(fallbackArt, youtubeId) {
         fallbackArt.ifBlank {
             youtubeId?.let { "https://img.youtube.com/vi/$it/hqdefault.jpg" }.orEmpty()
         }
     }
-
-    val ytAlpha by animateFloatAsState(
-        targetValue = if (ytPlaying && !ytFailed) 1f else 0f,
-        animationSpec = tween(350),
-        label = "ytFadeIn",
-    )
 
     val directExo = remember(trailerUrl, canAutoPlayDirect) {
         if (!canAutoPlayDirect) null else ExoPlayer.Builder(context).build().apply {
@@ -884,17 +877,13 @@ private fun InlineTrailerHero(
         directExo?.volume = if (muted) 0f else 1f
         directExo?.playWhenReady = !paused
     }
-    LaunchedEffect(ytWebView, muted, paused) {
-        val wv = ytWebView ?: return@LaunchedEffect
-        wv.evaluateJavascript("window.brSetHeroState && window.brSetHeroState($paused, $muted);", null)
-    }
 
     Box(
         modifier = modifier
             .background(Color(0xFF0A0B0F))
             .clickable(enabled = trailerUrl.isBlank()) { onOpenMain() },
     ) {
-        // Base artwork (ALWAYS visible until video actually starts playing — ZERO black screen!)
+        // Base artwork underneath while loading or if video cannot be embedded
         if (effectiveArt.isNotBlank()) {
             AsyncImage(
                 model = effectiveArt,
@@ -917,86 +906,14 @@ private fun InlineTrailerHero(
                 modifier = Modifier.fillMaxSize(),
             )
         } else if (canAutoPlayYouTube && youtubeId != null && !ytFailed) {
-            val html = remember(youtubeId) {
-                """
-                <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-                <style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;}
-                #player,iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;}</style>
-                </head><body>
-                <div id="player"></div>
-                <script>
-                var tag=document.createElement('script');tag.src='https://www.youtube.com/iframe_api';
-                document.head.appendChild(tag);
-                var player;
-                function onYouTubeIframeAPIReady(){
-                  player=new YT.Player('player',{
-                    videoId:'$youtubeId',
-                    host:'https://www.youtube-nocookie.com',
-                    playerVars:{autoplay:1,mute:1,controls:0,modestbranding:1,rel:0,iv_load_policy:3,disablekb:1,fs:0,loop:1,playlist:'$youtubeId',playsinline:1,enablejsapi:1,origin:'https://www.youtube-nocookie.com'},
-                    events:{
-                      onReady:function(e){try{e.target.mute();e.target.playVideo();}catch(_){}},
-                      onStateChange:function(e){
-                        if(e.data===1&&window.BRPlayHero&&window.BRPlayHero.onPlaying){window.BRPlayHero.onPlaying();}
-                      },
-                      onError:function(e){
-                        if(window.BRPlayHero&&window.BRPlayHero.onError){window.BRPlayHero.onError(String(e.data));}
-                      }
-                    }
-                  });
-                }
-                window.brSetHeroState=function(p,m){
-                  if(!player)return;
-                  try{if(m)player.mute();else player.unMute();}catch(_){}
-                  try{if(p)player.pauseVideo();else player.playVideo();}catch(_){}
-                };
-                </script></body></html>
-                """.trimIndent()
-            }
-            AndroidView(
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
-                        setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        settings.userAgentString = settings.userAgentString + " Mobile"
-                        settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        addJavascriptInterface(
-                            object {
-                                @android.webkit.JavascriptInterface
-                                fun onPlaying() {
-                                    post { ytPlaying = true }
-                                }
-                                @android.webkit.JavascriptInterface
-                                fun onError(code: String) {
-                                    post { ytFailed = true }
-                                }
-                            },
-                            "BRPlayHero",
-                        )
-                        webChromeClient = object : WebChromeClient() {
-                            override fun getDefaultVideoPoster(): android.graphics.Bitmap? =
-                                android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
-                        }
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                                val u = request?.url?.toString().orEmpty()
-                                return !u.contains("youtube") && !u.contains("googlevideo") && !u.contains("ytimg")
-                            }
-                        }
-                        loadDataWithBaseURL("https://www.youtube-nocookie.com/", html, "text/html", "utf-8", null)
-                        ytWebView = this
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = ytAlpha },
-                onRelease = { webView ->
-                    ytWebView = null
-                    webView.stopLoading()
-                    webView.destroy()
-                },
+            // 100% visible native hardware-accelerated YouTube video surface (NO alpha=0f hiding!)
+            NativeYouTubePlayer(
+                videoId = youtubeId,
+                muted = muted,
+                paused = paused,
+                loop = true,
+                onError = { ytFailed = true },
+                modifier = Modifier.fillMaxSize(),
             )
         }
 
@@ -1014,8 +931,8 @@ private fun InlineTrailerHero(
                 )
         )
 
-        // Centered Play button when no inline video is playing yet or embed failed
-        if ((!canAutoPlayDirect && !canAutoPlayYouTube) || (canAutoPlayYouTube && (!ytPlaying || ytFailed))) {
+        // Centered Play button only when no inline video is available or embed failed
+        if ((!canAutoPlayDirect && !canAutoPlayYouTube) || ytFailed) {
             if (!canAutoPlayDirect && !canAutoPlayYouTube && movie.logoUrl.isNotBlank()) {
                 AsyncImage(
                     model = movie.logoUrl,
@@ -1037,6 +954,7 @@ private fun InlineTrailerHero(
                     .border(1.5.dp, Color.White.copy(alpha = 0.92f), CircleShape)
                     .clickable {
                         if (canAutoPlayYouTube && trailerUrl.isNotBlank()) {
+                            paused = true
                             onOpenFullscreen(trailerUrl, "${movie.title} — Trailer ($sourceLabel)")
                         } else {
                             onOpenMain()
@@ -1139,7 +1057,10 @@ private fun InlineTrailerHero(
                         .clip(CircleShape)
                         .background(Color.Black.copy(alpha = 0.62f))
                         .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                        .clickable { onOpenFullscreen(trailerUrl, "${movie.title} — Trailer ($sourceLabel)") },
+                        .clickable {
+                            paused = true
+                            onOpenFullscreen(trailerUrl, "${movie.title} — Trailer ($sourceLabel)")
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Filled.Fullscreen, "Tela cheia", tint = Color.White, modifier = Modifier.size(19.dp))
