@@ -1,6 +1,10 @@
 package com.example.mynative.brplay.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.intOrNull
@@ -18,10 +22,11 @@ data class ResolvedYouTubeStream(
     val url: String,
     val isHls: Boolean = false,
     val sourceLabel: String = "YouTube Direto",
-    val userAgent: String = ANDROID_YT_UA,
+    val userAgent: String = ANDROID_VR_UA,
     val referer: String = "https://www.youtube.com/",
 ) {
     companion object {
+        const val ANDROID_VR_UA = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
         const val ANDROID_YT_UA = "com.google.android.youtube/19.44.38 (Linux; U; Android 14) gzip"
         const val IOS_YT_UA = "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)"
         const val WEB_UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
@@ -29,19 +34,22 @@ data class ResolvedYouTubeStream(
 }
 
 /**
- * Resolves a YouTube videoId into a DIRECT playable MP4/HLS video URL (with audio!)
- * so BRPlay can play trailers inside its OWN native ExoPlayer with 100% custom controls —
- * ZERO YouTube title bar, ZERO share button, ZERO YouTube logo, ZERO recommendation cards!
+ * FAST parallel YouTube videoId -> direct playable MP4/HLS resolver!
+ * Races all providers concurrently so the FIRST valid direct stream wins immediately (eliminating
+ * the sequential multi-second delay/stutter when trailers open!).
  *
- * Strategy (fastest & most reliable first, cached in memory for 90 min):
- * 1. Direct YouTube InnerTube `/youtubei/v1/player` (ANDROID -> IOS -> TVHTML5 clients)
- * 2. Public Piped API instances (progressive MP4 or HLS)
- * 3. Public Invidious API instances (formatStreams MP4)
+ * Clients raced in parallel:
+ * - YouTube InnerTube ANDROID_VR (returns direct progressive MP4 reliably without PO-token)
+ * - YouTube InnerTube ANDROID
+ * - YouTube InnerTube IOS (often returns adaptive HLS manifest with audio!)
+ * - YouTube InnerTube TVHTML5_SIMPLY_EMBEDDED_PLAYER
+ * - Piped public instances (MP4 / HLS)
+ * - Invidious public instances (MP4 / HLS)
  */
 object YouTubeStreamResolver {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS)
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
@@ -54,6 +62,7 @@ object YouTubeStreamResolver {
         "https://pipedapi.adminforge.de",
         "https://pipedapi.r4fo.com",
         "https://api.piped.projectsegfau.lt",
+        "https://pipedapi.darkness.services",
     )
 
     private val invidiousInstances = listOf(
@@ -76,20 +85,41 @@ object YouTubeStreamResolver {
             if (retryAfter > now) return@withContext null
         }
 
-        val resolved =
-            tryInnerTube(cleanId, "ANDROID", "19.44.38", ResolvedYouTubeStream.ANDROID_YT_UA, 3)
-                ?: tryInnerTube(cleanId, "IOS", "19.45.4", ResolvedYouTubeStream.IOS_YT_UA, 5)
-                ?: tryInnerTube(cleanId, "TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", ResolvedYouTubeStream.WEB_UA, 85)
-                ?: tryPiped(cleanId)
-                ?: tryInvidious(cleanId)
+        val resolved = raceProviders(cleanId)
 
         if (resolved != null) {
             cache[cleanId] = CacheEntry(resolved, now + 90 * 60 * 1000L)
             missCache.remove(cleanId)
         } else {
-            missCache[cleanId] = now + 45_000L
+            missCache[cleanId] = now + 20_000L
         }
         resolved
+    }
+
+    private suspend fun raceProviders(videoId: String): ResolvedYouTubeStream? = coroutineScope {
+        val deferreds = listOf(
+            async { tryInnerTube(videoId, "ANDROID_VR", "1.60.19", ResolvedYouTubeStream.ANDROID_VR_UA, 28) },
+            async { tryInnerTube(videoId, "IOS", "19.45.4", ResolvedYouTubeStream.IOS_YT_UA, 5) },
+            async { tryInnerTube(videoId, "ANDROID", "19.44.38", ResolvedYouTubeStream.ANDROID_YT_UA, 3) },
+            async { tryInnerTube(videoId, "TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0", ResolvedYouTubeStream.WEB_UA, 85) },
+            async { tryPiped(videoId) },
+            async { tryInvidious(videoId) },
+        )
+
+        val remaining = deferreds.toMutableList()
+        while (remaining.isNotEmpty()) {
+            val winner = select<Pair<kotlinx.coroutines.Deferred<ResolvedYouTubeStream?>, ResolvedYouTubeStream?>> {
+                remaining.forEach { d ->
+                    d.onAwait { res -> d to res }
+                }
+            }
+            remaining.remove(winner.first)
+            if (winner.second != null) {
+                coroutineContext.cancelChildren()
+                return@coroutineScope winner.second
+            }
+        }
+        null
     }
 
     private fun tryInnerTube(
@@ -100,6 +130,7 @@ object YouTubeStreamResolver {
         clientIdHeader: Int,
     ): ResolvedYouTubeStream? = runCatching {
         val payload = when (clientName) {
+            "ANDROID_VR" -> """{"context":{"client":{"clientName":"ANDROID_VR","clientVersion":"$clientVersion","deviceMake":"Oculus","deviceModel":"Quest 3","androidSdkVersion":32,"hl":"pt","gl":"BR"}},"videoId":"$videoId","contentCheckOk":true,"racyCheckOk":true}"""
             "ANDROID" -> """{"context":{"client":{"clientName":"ANDROID","clientVersion":"$clientVersion","androidSdkVersion":34,"hl":"pt","gl":"BR"}},"videoId":"$videoId","contentCheckOk":true,"racyCheckOk":true}"""
             "IOS" -> """{"context":{"client":{"clientName":"IOS","clientVersion":"$clientVersion","deviceMake":"Apple","deviceModel":"iPhone16,2","hl":"pt","gl":"BR"}},"videoId":"$videoId","contentCheckOk":true,"racyCheckOk":true}"""
             else -> """{"context":{"client":{"clientName":"TVHTML5_SIMPLY_EMBEDDED_PLAYER","clientVersion":"$clientVersion","hl":"pt","gl":"BR"},"thirdParty":{"embedUrl":"https://www.youtube.com/"}},"videoId":"$videoId","contentCheckOk":true,"racyCheckOk":true}"""
@@ -122,19 +153,17 @@ object YouTubeStreamResolver {
 
             val streaming = root["streamingData"]?.jsonObject ?: return@use null
 
-            // Prefer HLS manifest when available (smooth adaptive HD + guaranteed audio!)
             val hlsUrl = streaming["hlsManifestUrl"]?.jsonPrimitive?.content.orEmpty()
             if (hlsUrl.startsWith("http")) {
                 return@use ResolvedYouTubeStream(
                     url = hlsUrl,
                     isHls = true,
-                    sourceLabel = "HLS Direto (BRPlay)",
+                    sourceLabel = "HLS Direto",
                     userAgent = userAgent,
                     referer = "https://www.youtube.com/",
                 )
             }
 
-            // Otherwise pick best progressive MP4 format (contains BOTH video + audio!)
             val formats: JsonArray = streaming["formats"]?.jsonArray ?: return@use null
             val bestMp4 = formats.mapNotNull { el ->
                 val obj = el.jsonObject
@@ -144,7 +173,6 @@ object YouTubeStreamResolver {
                 if (!u.startsWith("http") || "video/mp4" !in mime) null
                 else Triple(u, height, obj["itag"]?.jsonPrimitive?.intOrNull ?: 0)
             }.maxByOrNull { (_, h, itag) ->
-                // Prefer 720p (itag 22) > 360p (itag 18) > highest
                 when (itag) {
                     22 -> 10_000
                     18 -> 5_000
@@ -156,7 +184,7 @@ object YouTubeStreamResolver {
                 ResolvedYouTubeStream(
                     url = u,
                     isHls = false,
-                    sourceLabel = "MP4 Direto (BRPlay)",
+                    sourceLabel = "MP4 Direto",
                     userAgent = userAgent,
                     referer = "https://www.youtube.com/",
                 )
@@ -179,7 +207,7 @@ object YouTubeStreamResolver {
                         return@use ResolvedYouTubeStream(
                             url = hls,
                             isHls = true,
-                            sourceLabel = "HLS Direto (Piped)",
+                            sourceLabel = "HLS Direto",
                             userAgent = ResolvedYouTubeStream.WEB_UA,
                             referer = base,
                         )
@@ -204,7 +232,7 @@ object YouTubeStreamResolver {
                         ResolvedYouTubeStream(
                             url = u,
                             isHls = false,
-                            sourceLabel = "MP4 Direto (Piped)",
+                            sourceLabel = "MP4 Direto",
                             userAgent = ResolvedYouTubeStream.WEB_UA,
                             referer = base,
                         )
@@ -231,7 +259,7 @@ object YouTubeStreamResolver {
                         return@use ResolvedYouTubeStream(
                             url = hls,
                             isHls = true,
-                            sourceLabel = "HLS Direto (Invidious)",
+                            sourceLabel = "HLS Direto",
                             userAgent = ResolvedYouTubeStream.WEB_UA,
                             referer = base,
                         )
@@ -254,7 +282,7 @@ object YouTubeStreamResolver {
                         ResolvedYouTubeStream(
                             url = u,
                             isHls = false,
-                            sourceLabel = "MP4 Direto (Invidious)",
+                            sourceLabel = "MP4 Direto",
                             userAgent = ResolvedYouTubeStream.WEB_UA,
                             referer = base,
                         )

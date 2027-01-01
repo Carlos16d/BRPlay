@@ -83,6 +83,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -3648,23 +3649,26 @@ private fun SubtitleSearchSheet(
     val scope = rememberCoroutineScope()
     var searchTerm by remember(query) { mutableStateOf(query) }
     var onlyPt by remember { mutableStateOf(true) }
-    var results by remember { mutableStateOf<List<SubtitleResult>>(emptyList()) }
+    var allResults by remember { mutableStateOf<List<SubtitleResult>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
 
     suspend fun runSubSearch() {
         loading = true
-        results = SubtitleSearch.search(
+        allResults = SubtitleSearch.search(
             query = searchTerm.trim(),
             imdbId = imdbId.trim(),
             mediaType = mediaType,
             season = season,
             episode = episode,
-            onlyPortuguese = onlyPt,
+            onlyPortuguese = false,
         )
         loading = false
     }
 
-    LaunchedEffect(onlyPt) { runSubSearch() }
+    LaunchedEffect(Unit) { runSubSearch() }
+
+    val ptResults = remember(allResults) { allResults.filter { it.isPortuguese } }
+    val results = if (onlyPt) ptResults else allResults
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -3701,7 +3705,10 @@ private fun SubtitleSearchSheet(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(true to "🇧🇷 Só Português", false to "Todos idiomas").forEach { (ptFlag, label) ->
+                listOf(
+                    true to "🇧🇷 Só Português (${ptResults.size})",
+                    false to "Todos idiomas (${allResults.size})",
+                ).forEach { (ptFlag, label) ->
                     val active = onlyPt == ptFlag
                     Box(
                         modifier = Modifier
@@ -3725,12 +3732,30 @@ private fun SubtitleSearchSheet(
                     CircularProgressIndicator(color = Color(0xFFD08BFF))
                 }
             } else if (results.isEmpty()) {
-                Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = 22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     Text(
-                        "Nenhuma legenda encontrada neste filtro. Tente \"Todos idiomas\" ou informe o IMDb ID.",
+                        if (onlyPt && allResults.isNotEmpty()) {
+                            "Nenhuma legenda PT-BR pronta encontrada, mas existem ${allResults.size} legenda(s) em outros idiomas."
+                        } else {
+                            "Nenhuma legenda encontrada. Tente outro nome (ex: título em inglês) ou informe o IMDb ID."
+                        },
                         color = palette.textMid,
                         fontSize = 13.sp,
+                        textAlign = TextAlign.Center,
                     )
+                    if (onlyPt && allResults.isNotEmpty()) {
+                        Button(
+                            onClick = { onlyPt = false },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFBF5AF2)),
+                        ) {
+                            Text("Ver todos idiomas (${allResults.size})", color = Color.White, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             } else {
                 LazyColumn(

@@ -59,17 +59,20 @@ fun NativeYouTubePlayer(
     paused: Boolean,
     loop: Boolean = true,
     onPlayingChange: (Boolean) -> Unit = {},
+    onTimeUpdate: (Float, Float) -> Unit = { _, _ -> },
     onError: (PlayerConstants.PlayerError) -> Unit = {},
     onPlayerReady: (YouTubePlayer) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var activePlayer by remember(videoId) { mutableStateOf<YouTubePlayer?>(null) }
     var lifecycleOwner by remember { mutableStateOf<LifecycleOwner?>(null) }
+    var lastDurationSec by remember(videoId) { mutableStateOf(0f) }
 
     val latestMuted by rememberUpdatedState(muted)
     val latestPaused by rememberUpdatedState(paused)
     val latestLoop by rememberUpdatedState(loop)
     val latestOnPlaying by rememberUpdatedState(onPlayingChange)
+    val latestOnTime by rememberUpdatedState(onTimeUpdate)
     val latestOnError by rememberUpdatedState(onError)
     val latestOnReady by rememberUpdatedState(onPlayerReady)
 
@@ -161,9 +164,18 @@ fun NativeYouTubePlayer(
                                                 youTubePlayer.play()
                                             }
                                         }
-                                    }, 450L)
+                                    }, 350L)
                                 }
                                 latestOnReady(youTubePlayer)
+                            }
+
+                            override fun onCurrentSecond(youTubePlayer: YouTubePlayer, second: Float) {
+                                latestOnTime(second, lastDurationSec)
+                            }
+
+                            override fun onVideoDuration(youTubePlayer: YouTubePlayer, duration: Float) {
+                                lastDurationSec = duration
+                                latestOnTime(0f, duration)
                             }
 
                             override fun onStateChange(

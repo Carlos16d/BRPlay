@@ -11,8 +11,11 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -248,27 +251,37 @@ fun PlayerScreen(
         return
     }
 
-    if (isWebSource) {
-        WebSourcePlayer(url = url, title = title, onBack = onBack)
+    var resolvedWebUrl by remember(url) { mutableStateOf<String?>(null) }
+    val effectiveUrl = resolvedWebUrl ?: url
+
+    if (isWebSource && resolvedWebUrl == null) {
+        WebSourcePlayer(
+            url = url,
+            title = title,
+            externalAudioUrl = externalAudioUrl.trim(),
+            audioOffsetMs = audioOffsetMs,
+            onStreamFound = { extracted -> resolvedWebUrl = extracted },
+            onBack = onBack,
+        )
         return
     }
 
     val hasExternalAudio = externalAudioUrl.isNotBlank()
-    val parsedVideo = remember(url) { WebStreamExtractor.parseStreamWithHeaders(url) }
-    var retryNonce by remember(url) { mutableIntStateOf(0) }
-    var playbackError by remember(url, retryNonce) { mutableStateOf<String?>(null) }
+    val parsedVideo = remember(effectiveUrl) { WebStreamExtractor.parseStreamWithHeaders(effectiveUrl) }
+    var retryNonce by remember(effectiveUrl) { mutableIntStateOf(0) }
+    var playbackError by remember(effectiveUrl, retryNonce) { mutableStateOf<String?>(null) }
     var useExternalAudio by remember(externalAudioUrl) { mutableStateOf(false) }
 
     var showAudioMenu by remember { mutableStateOf(false) }
     var showSubtitleMenu by remember { mutableStateOf(false) }
-    var nativeAudioRefs by remember(url, retryNonce) { mutableStateOf<List<ExoTrackRef>>(emptyList()) }
-    var nativeSubRefs by remember(url, retryNonce) { mutableStateOf<List<ExoTrackRef>>(emptyList()) }
-    var selectedNativeAudioId by remember(url, retryNonce) { mutableIntStateOf(-1) }
-    var selectedSubId by remember(url, retryNonce) { mutableIntStateOf(-1) }
+    var nativeAudioRefs by remember(effectiveUrl, retryNonce) { mutableStateOf<List<ExoTrackRef>>(emptyList()) }
+    var nativeSubRefs by remember(effectiveUrl, retryNonce) { mutableStateOf<List<ExoTrackRef>>(emptyList()) }
+    var selectedNativeAudioId by remember(effectiveUrl, retryNonce) { mutableIntStateOf(-1) }
+    var selectedSubId by remember(effectiveUrl, retryNonce) { mutableIntStateOf(-1) }
 
-    val exo = remember(url, cleanSubtitles, retryNonce) {
+    val exo = remember(effectiveUrl, cleanSubtitles, retryNonce) {
         if (parsedVideo.cleanUrl.isBlank()) null else {
-            val dataFactory = buildHeaderDataSourceFactory(url)
+            val dataFactory = buildHeaderDataSourceFactory(effectiveUrl)
             ExoPlayer.Builder(context)
                 .setMediaSourceFactory(DefaultMediaSourceFactory(dataFactory))
                 .build()
@@ -864,41 +877,223 @@ private fun ExternalAudioSyncBar(
     }
 }
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun WebSourcePlayer(url: String, title: String, onBack: () -> Unit) {
+private fun WebSourcePlayer(
+    url: String,
+    title: String,
+    externalAudioUrl: String = "",
+    audioOffsetMs: Long = 0L,
+    onStreamFound: (String) -> Unit,
+    onBack: () -> Unit,
+) {
     val context = LocalContext.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+
     var controlsVisible by remember { mutableStateOf(true) }
+    var extracting by remember(url) { mutableStateOf(true) }
+    var extractionAttempt by remember(url) { mutableIntStateOf(0) }
+    var statusText by remember(url) { mutableStateOf("Buscando stream direto do vídeo...") }
+    var showWebView by remember(url) { mutableStateOf(false) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    val currentPageUrl = remember(url) { java.util.concurrent.atomic.AtomicReference(url) }
+    val streamReported = remember(url, extractionAttempt) { java.util.concurrent.atomic.AtomicBoolean(false) }
+
+    // Optional PT-BR extra audio playback if the site stays inside WebView fallback
+    var extraAudioActive by remember(externalAudioUrl) { mutableStateOf(false) }
+    val fallbackAudioExo = remember(externalAudioUrl) {
+        if (externalAudioUrl.isBlank()) null else {
+            val parsedAudio = WebStreamExtractor.parseStreamWithHeaders(externalAudioUrl)
+            val audioFactory = buildHeaderDataSourceFactory(externalAudioUrl)
+            ExoPlayer.Builder(context)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(audioFactory))
+                .build()
+                .apply {
+                    setMediaItem(MediaItem.fromUri(parsedAudio.cleanUrl))
+                    repeatMode = Player.REPEAT_MODE_OFF
+                    volume = 1f
+                    prepare()
+                    playWhenReady = false
+                }
+        }
+    }
+    DisposableEffect(fallbackAudioExo) {
+        onDispose { fallbackAudioExo?.release() }
+    }
+    LaunchedEffect(extraAudioActive, fallbackAudioExo) {
+        fallbackAudioExo?.let { p ->
+            if (extraAudioActive) {
+                p.volume = 1f
+                p.seekTo(audioOffsetMs.coerceAtLeast(0L))
+                p.playWhenReady = true
+            } else {
+                p.playWhenReady = false
+            }
+        }
+    }
+
+    fun reportStream(rawCandidate: String, referer: String) {
+        val clean = rawCandidate.trim()
+        if (clean.isBlank() || !clean.startsWith("http", true)) return
+        if (!WebStreamExtractor.isDirectVideoUrl(clean)) return
+        if (!streamReported.compareAndSet(false, true)) return
+        val encoded = if (referer.startsWith("http", true) && !clean.contains("|referer=")) {
+            "$clean|referer=$referer"
+        } else {
+            clean
+        }
+        mainHandler.post {
+            fallbackAudioExo?.playWhenReady = false
+            onStreamFound(encoded)
+        }
+    }
+
+    // Step 1: fast static HTML/embed extraction so most sites open directly in native ExoPlayer
+    LaunchedEffect(url, extractionAttempt) {
+        extracting = true
+        showWebView = false
+        statusText = "Buscando stream direto do vídeo..."
+        val found = runCatching { WebStreamExtractor.extractPlayableUrl(url) }.getOrNull()
+        if (found != null && found.url.startsWith("http", true)) {
+            val ref = found.referer.ifBlank { url }
+            reportStream(found.url, ref)
+        } else {
+            extracting = false
+            showWebView = true
+            statusText = "Carregando player web (detectando vídeo automático)..."
+        }
+    }
+
+    // Step 2: while WebView is visible, periodically scan DOM <video>/<source> elements for direct streams
+    LaunchedEffect(showWebView, webViewRef, extractionAttempt) {
+        val domProbeJs = """
+            (function(){
+                try {
+                    var v = document.querySelector('video');
+                    if (v) {
+                        if (v.currentSrc && /^https?:/i.test(v.currentSrc)) return v.currentSrc;
+                        if (v.src && /^https?:/i.test(v.src)) return v.src;
+                        var s = v.querySelector('source');
+                        if (s && s.src && /^https?:/i.test(s.src)) return s.src;
+                    }
+                    var sources = document.querySelectorAll('source[src]');
+                    for (var i = 0; i < sources.length; i++) {
+                        var u = sources[i].src || '';
+                        if (/^https?:/i.test(u) && /\.(m3u8|mp4|mkv|webm)(\?|$)/i.test(u)) return u;
+                    }
+                } catch(e) {}
+                return '';
+            })();
+        """.trimIndent()
+        var ticks = 0
+        while (showWebView && !streamReported.get() && ticks < 25) {
+            delay(2000)
+            ticks++
+            val wv = webViewRef ?: continue
+            wv.evaluateJavascript(domProbeJs) { result ->
+                val clean = result?.trim()?.removeSurrounding("\"")?.replace("\\u0026", "&")?.replace("\\/", "/").orEmpty()
+                if (clean.startsWith("http", true) && WebStreamExtractor.isDirectVideoUrl(clean)) {
+                    reportStream(clean, currentPageUrl.get())
+                }
+            }
+        }
+    }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        AndroidView(
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    setBackgroundColor(android.graphics.Color.BLACK)
-                    settings.apply {
-                        javaScriptEnabled = true
-                        domStorageEnabled = true
-                        mediaPlaybackRequiresUserGesture = false
-                        useWideViewPort = true
-                        loadWithOverviewMode = true
+        if (showWebView) {
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        webViewRef = this
+                        setBackgroundColor(android.graphics.Color.BLACK)
+                        runCatching {
+                            val cm = CookieManager.getInstance()
+                            cm.setAcceptCookie(true)
+                            cm.setAcceptThirdPartyCookies(this, true)
+                        }
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            databaseEnabled = true
+                            mediaPlaybackRequiresUserGesture = false
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                            javaScriptCanOpenWindowsAutomatically = false
+                            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                            userAgentString = WebStreamExtractor.UA
+                        }
+                        webChromeClient = WebChromeClient()
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageStarted(view: WebView?, pageUrl: String?, favicon: android.graphics.Bitmap?) {
+                                if (!pageUrl.isNullOrBlank()) currentPageUrl.set(pageUrl)
+                            }
+
+                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                val nextUrl = request?.url?.toString().orEmpty()
+                                val scheme = request?.url?.scheme.orEmpty().lowercase(Locale.US)
+                                if (scheme != "http" && scheme != "https") return true
+                                if (WebStreamExtractor.isDirectVideoUrl(nextUrl)) {
+                                    reportStream(nextUrl, currentPageUrl.get())
+                                    return true
+                                }
+                                return false
+                            }
+
+                            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                                val reqUrl = request?.url?.toString().orEmpty()
+                                if (reqUrl.startsWith("http", true) && WebStreamExtractor.isDirectVideoUrl(reqUrl)) {
+                                    val low = reqUrl.lowercase(Locale.US)
+                                    val isAdOrPreview = "preview" in low || "doubleclick" in low || "googlesyndication" in low || "vast" in low
+                                    if (!isAdOrPreview) {
+                                        val ref = request?.requestHeaders?.get("Referer")
+                                            ?: request?.requestHeaders?.get("referer")
+                                            ?: currentPageUrl.get()
+                                        reportStream(reqUrl, ref)
+                                    }
+                                }
+                                return super.shouldInterceptRequest(view, request)
+                            }
+                        }
+                        loadUrl(url)
                     }
-                    webChromeClient = WebChromeClient()
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
-                    }
-                    loadUrl(url)
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        if (extracting) {
+            Column(
+                modifier = Modifier.align(Alignment.Center).padding(28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                CircularProgressIndicator(color = Color(0xFFFFA056), strokeWidth = 3.dp, modifier = Modifier.size(44.dp))
+                Text(statusText, color = Color.White, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                Text(
+                    "Se encontrado, o vídeo abrirá no player nativo com áudio extra e legendas.",
+                    color = Color.White.copy(alpha = 0.65f),
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+
+        // Top control bar (always accessible above web video)
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .fillMaxWidth()
-                .background(Color.Black.copy(alpha = if (controlsVisible) 0.64f else 0.18f))
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = if (controlsVisible || extracting) 0.80f else 0.35f),
+                        1f to Color.Transparent,
+                    )
+                )
                 .statusBarsPadding()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             IconButton(
                 onClick = onBack,
@@ -906,16 +1101,54 @@ private fun WebSourcePlayer(url: String, title: String, onBack: () -> Unit) {
             ) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar", tint = Color.White, modifier = Modifier.size(22.dp))
             }
-            Spacer(Modifier.width(10.dp))
-            Text(
-                title,
-                color = Color.White,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Column(
                 modifier = Modifier.weight(1f).clickable { controlsVisible = !controlsVisible },
-            )
+            ) {
+                Text(
+                    title,
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!extracting) {
+                    Text(
+                        if (extraAudioActive) "Web • Áudio Extra PT-BR ativo" else "Web • Toque no play do vídeo para extrair",
+                        color = if (extraAudioActive) Color(0xFF66F29B) else Color.White.copy(alpha = 0.72f),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (externalAudioUrl.isNotBlank() && fallbackAudioExo != null) {
+                IconButton(
+                    onClick = { extraAudioActive = !extraAudioActive },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(
+                            if (extraAudioActive) Color(0xFF1F6E3D).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.16f),
+                            CircleShape,
+                        ),
+                ) {
+                    Icon(
+                        Icons.Filled.Audiotrack,
+                        if (extraAudioActive) "Desativar áudio PT-BR extra" else "Ativar áudio PT-BR extra",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            IconButton(
+                onClick = {
+                    streamReported.set(false)
+                    extractionAttempt++
+                },
+                modifier = Modifier.size(40.dp).background(Color.White.copy(alpha = 0.16f), CircleShape),
+            ) {
+                Icon(Icons.Filled.Refresh, "Extrair vídeo novamente", tint = Color.White, modifier = Modifier.size(20.dp))
+            }
             IconButton(
                 onClick = {
                     runCatching {
@@ -2157,13 +2390,13 @@ private fun YouTubeEmbedPlayer(videoId: String, title: String, onBack: () -> Uni
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            scaleX = 1.44f
-                            scaleY = 1.44f
+                            scaleX = 1.56f
+                            scaleY = 1.56f
                         },
                 )
             }
             AnimatedVisibility(
-                visible = !showLiveYtVideo,
+                visible = !showLiveYtVideo || paused,
                 enter = fadeIn(),
                 exit = fadeOut(),
                 modifier = Modifier.fillMaxSize(),

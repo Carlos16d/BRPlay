@@ -249,16 +249,18 @@ fun DockBar(
         label = "cndyIconSize",
     )
 
-    // Exact CNDY1390 single-layer tint (rgba(18,18,18, 0.264) dark / rgba(250,250,250, 0.264) light)
+    val barBackdrop = rememberLiquidBackdropState()
+
+    // Exact glass.cndy.dev transparency (ultra-clear so underlying posters shine vividly!)
     val glassBaseTint = when (palette.mode) {
         ThemeMode.MIDNIGHT -> Color(0xFF0E1420)
         ThemeMode.BLACK -> Color(0xFF121212)
         ThemeMode.LIGHT -> Color(0xFFFAFAFA)
     }
-    val glassTintAlpha = if (palette.isLight) 0.28f else 0.26f
-    val rimColorTop = Color.White.copy(alpha = if (palette.isLight) 0.72f else 0.50f)
-    val rimColorMid = Color.White.copy(alpha = if (palette.isLight) 0.22f else 0.14f)
-    val rimColorBottom = Color.White.copy(alpha = if (palette.isLight) 0.42f else 0.28f)
+    val glassTintAlpha = if (palette.isLight) 0.16f else 0.14f
+    val rimColorTop = Color.White.copy(alpha = if (palette.isLight) 0.85f else 0.62f)
+    val rimColorMid = Color.White.copy(alpha = if (palette.isLight) 0.24f else 0.16f)
+    val rimColorBottom = Color.White.copy(alpha = if (palette.isLight) 0.56f else 0.36f)
 
     val activeColor = when (palette.mode) {
         ThemeMode.MIDNIGHT -> Color(0xFFFFA056)
@@ -266,26 +268,26 @@ fun DockBar(
         ThemeMode.LIGHT -> Color(0xFF141416)
     }
     val inactiveColor = when (palette.mode) {
-        ThemeMode.MIDNIGHT -> Color.White.copy(alpha = 0.80f)
-        ThemeMode.BLACK -> Color.White.copy(alpha = 0.70f)
-        ThemeMode.LIGHT -> Color(0xFF141416).copy(alpha = 0.58f)
+        ThemeMode.MIDNIGHT -> Color.White.copy(alpha = 0.86f)
+        ThemeMode.BLACK -> Color.White.copy(alpha = 0.72f)
+        ThemeMode.LIGHT -> Color(0xFF141416).copy(alpha = 0.62f)
     }
-    // CNDY1390 pill: subtle 0.10f tint at rest -> turns crystal-clear 0.03f refracting glass lens on drag!
-    val pillTintAlpha = (0.10f * (1f - lift)) + (0.03f * lift)
+    // Rest pill: raised translucent dome; fades crystal-clear when the droplet swells on drag
+    val restPillAlpha = (if (palette.isLight) 0.10f else 0.13f) * (1f - lift)
     val selectedPillBg = if (palette.isLight) {
-        Color.Black.copy(alpha = pillTintAlpha)
+        Color.Black.copy(alpha = restPillAlpha)
     } else {
-        Color.White.copy(alpha = pillTintAlpha)
+        Color.White.copy(alpha = restPillAlpha)
     }
 
     // Velocity-proportional droplet squash & stretch
     val delta = (animatedPos - targetFraction).coerceIn(-1f, 1f)
     val moveAbs = kotlin.math.abs(delta)
-    val stretchX = (moveAbs * 0.18f).coerceIn(0f, 0.18f)
-    val squashY = (moveAbs * 0.07f).coerceIn(0f, 0.07f)
+    val stretchX = (moveAbs * 0.20f).coerceIn(0f, 0.20f)
+    val squashY = (moveAbs * 0.08f).coerceIn(0f, 0.08f)
     val normalizedPos = ((animatedPos / (allTabs.size - 1).coerceAtLeast(1)) - 0.5f) * 2f
     val barShiftX = (normalizedPos * 3.5f * lift).dp
-    val barScaleBoost = 1f + lift * 0.018f
+    val barScaleBoost = 1f + lift * 0.015f
 
     Box(
         modifier = modifier
@@ -297,7 +299,7 @@ fun DockBar(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth(if (compact) 0.76f else 0.90f)
                 .widthIn(max = barMaxWidth)
@@ -308,222 +310,271 @@ fun DockBar(
                     scaleY = barScaleBoost
                     clip = false
                 }
-                .shadow(
-                    elevation = if (palette.isLight) 14.dp else 22.dp,
-                    shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.10f else 0.34f),
-                    spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.16f else 0.48f),
-                ),
+                .pointerInput(allTabs) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            dragging = true
+                            val frac = (offset.x / size.width.coerceAtLeast(1)) * allTabs.size - 0.5f
+                            dragFraction = frac.coerceIn(0f, (allTabs.size - 1).toFloat())
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val frac = (change.position.x / size.width.coerceAtLeast(1)) * allTabs.size - 0.5f
+                            dragFraction = frac.coerceIn(0f, (allTabs.size - 1).toFloat())
+                        },
+                        onDragEnd = {
+                            val chosen = dragFraction.roundToInt().coerceIn(0, allTabs.lastIndex)
+                            dragging = false
+                            onChange(allTabs[chosen])
+                        },
+                        onDragCancel = { dragging = false },
+                    )
+                },
             contentAlignment = Alignment.Center,
         ) {
-            // Layer 1: Single pure CNDY1390 optical glass surface (NO double opaque barTint stack!)
+            val innerTrackWidth = maxWidth - 8.dp
+            val cellWidth = innerTrackWidth / allTabs.size
+            // Dramatic glass.cndy.dev droplet expansion ABOVE & BELOW the bar edges on drag!
+            val dropletScaleX = 1f + lift * 0.24f + stretchX
+            val dropletScaleY = 1f + lift * 0.46f - squashY
+
+            // LAYER A (recorded into barBackdrop so the droplet bends ACTUAL icons, labels & rim!)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(CircleShape),
-            ) {
-                if (backdrop != null && backdrop.hasRecorded) {
-                    LiquidBackdropSlice(
-                        backdrop = backdrop,
+                    .shadow(
+                        elevation = if (palette.isLight) 14.dp else 22.dp,
                         shape = CircleShape,
-                        cornerRadius = barHeight / 2,
-                        glassOpacity = glassOpacity.coerceIn(10, 42),
-                        blurDp = 5.5.dp,
-                        refractionDp = 24.dp,
-                        dispersionDp = 3.8.dp,
-                        highlight = 0.50f,
-                        tintOverride = glassBaseTint,
-                        tintAlphaOverride = glassTintAlpha,
-                        modifier = Modifier.fillMaxSize(),
+                        ambientColor = Color.Black.copy(alpha = if (palette.isLight) 0.12f else 0.36f),
+                        spotColor = Color.Black.copy(alpha = if (palette.isLight) 0.18f else 0.52f),
                     )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(glassBaseTint.copy(alpha = if (palette.isLight) 0.72f else 0.64f)),
-                    )
-                }
-                // Crisp 0.55dp 45° specular glass highlight rim matching CNDY1390 highlight.width = 0.5
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .border(
-                            width = 0.55.dp,
-                            brush = Brush.linearGradient(
-                                colors = listOf(rimColorTop, rimColorMid, rimColorBottom),
-                            ),
-                            shape = CircleShape,
-                        ),
-                )
-            }
-
-            // Layer 2: Unclipped interactive track (barPadding = 4.dp)
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(4.dp)
-                    .graphicsLayer { clip = false }
-                    .pointerInput(allTabs) {
-                        detectHorizontalDragGestures(
-                            onDragStart = { offset ->
-                                dragging = true
-                                val frac = (offset.x / size.width.coerceAtLeast(1)) * allTabs.size - 0.5f
-                                dragFraction = frac.coerceIn(0f, (allTabs.size - 1).toFloat())
-                            },
-                            onHorizontalDrag = { change, _ ->
-                                change.consume()
-                                val frac = (change.position.x / size.width.coerceAtLeast(1)) * allTabs.size - 0.5f
-                                dragFraction = frac.coerceIn(0f, (allTabs.size - 1).toFloat())
-                            },
-                            onDragEnd = {
-                                val chosen = dragFraction.roundToInt().coerceIn(0, allTabs.lastIndex)
-                                dragging = false
-                                onChange(allTabs[chosen])
-                            },
-                            onDragCancel = { dragging = false },
-                        )
-                    },
+                    .liquidBackdropSource(barBackdrop),
+                contentAlignment = Alignment.Center,
             ) {
-                val cellWidth = maxWidth / allTabs.size
-                val lensScaleX = 1f + lift * 0.14f + stretchX
-                val lensScaleY = 1f + lift * 0.28f - squashY
-
-                // CNDY1390 active pill: subtle capsule at rest -> crystal-clear refracting droplet on drag!
+                // Ultra-clear refracting bar background glass
                 Box(
                     modifier = Modifier
-                        .offset(x = cellWidth * animatedPos)
-                        .width(cellWidth)
-                        .fillMaxHeight()
-                        .graphicsLayer {
-                            scaleX = lensScaleX
-                            scaleY = lensScaleY
-                            clip = false
-                        }
+                        .fillMaxSize()
                         .clip(CircleShape),
                 ) {
-                    if (lift > 0.04f && backdrop != null && backdrop.hasRecorded) {
+                    if (backdrop != null && backdrop.hasRecorded) {
                         LiquidBackdropSlice(
                             backdrop = backdrop,
                             shape = CircleShape,
-                            cornerRadius = (barHeight - 8.dp) / 2,
-                            glassOpacity = 8,
-                            blurDp = 1.5.dp,
-                            refractionDp = 14.dp,
-                            dispersionDp = 5.0.dp,
-                            highlight = 0.85f,
-                            tintOverride = if (palette.isLight) Color.Black else Color.White,
-                            tintAlphaOverride = 0.03f,
+                            cornerRadius = barHeight / 2,
+                            glassOpacity = glassOpacity.coerceIn(8, 36),
+                            blurDp = 3.8.dp,
+                            refractionDp = 26.dp,
+                            dispersionDp = 3.0.dp,
+                            highlight = 0.62f,
+                            tintOverride = glassBaseTint,
+                            tintAlphaOverride = glassTintAlpha,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .graphicsLayer { alpha = lift },
+                                .background(glassBaseTint.copy(alpha = if (palette.isLight) 0.66f else 0.52f)),
                         )
                     }
+                    // Subtle glossy 45° specular glass rim
                     Box(
                         modifier = Modifier
                             .matchParentSize()
-                            .background(selectedPillBg)
                             .border(
-                                width = (0.5f + lift * 0.35f).dp,
+                                width = 0.75.dp,
                                 brush = Brush.linearGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = if (palette.isLight) 0.48f * lift else 0.16f + 0.46f * lift),
-                                        Color.White.copy(alpha = 0.04f),
-                                        Color.White.copy(alpha = if (palette.isLight) 0.24f * lift else 0.08f + 0.28f * lift),
-                                    ),
+                                    colors = listOf(rimColorTop, rimColorMid, rimColorBottom),
                                 ),
                                 shape = CircleShape,
                             ),
                     )
                 }
 
-                // Tab icons & labels
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
+                // Rest pill + Icons & Labels
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(4.dp),
                 ) {
-                    val hoveredIdx = animatedPos.roundToInt().coerceIn(0, allTabs.lastIndex)
-                    allTabs.forEachIndexed { idx, tab ->
-                        val focused = idx == hoveredIdx
-                        val iconColor = if (focused) activeColor else inactiveColor
-                        val interaction = remember { MutableInteractionSource() }
-                        val pressed by interaction.collectIsPressedAsState()
-                        val itemScale by animateFloatAsState(
-                            targetValue = when {
-                                pressed -> 0.88f
-                                focused -> 1.04f + lift * 0.08f
-                                else -> 1f
-                            },
-                            animationSpec = spring(dampingRatio = 0.60f, stiffness = 460f),
-                            label = "cndyIconScale_$idx",
-                        )
+                    // Subtle raised dome pill at rest (glass.cndy.dev 4104922)
+                    Box(
+                        modifier = Modifier
+                            .offset(x = cellWidth * animatedPos)
+                            .width(cellWidth)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(selectedPillBg)
+                            .border(
+                                width = 0.6.dp,
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = (if (palette.isLight) 0.55f else 0.32f) * (1f - lift)),
+                                        Color.White.copy(alpha = 0.04f),
+                                        Color.White.copy(alpha = (if (palette.isLight) 0.25f else 0.16f) * (1f - lift)),
+                                    ),
+                                ),
+                                shape = CircleShape,
+                            ),
+                    )
 
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(CircleShape)
-                                .clickable(
-                                    interactionSource = interaction,
-                                    indication = null,
-                                ) { onChange(tab) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = itemScale
-                                    scaleY = itemScale
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val hoveredIdx = animatedPos.roundToInt().coerceIn(0, allTabs.lastIndex)
+                        allTabs.forEachIndexed { idx, tab ->
+                            val focused = idx == hoveredIdx
+                            val iconColor = if (focused) activeColor else inactiveColor
+                            val interaction = remember { MutableInteractionSource() }
+                            val pressed by interaction.collectIsPressedAsState()
+                            val itemScale by animateFloatAsState(
+                                targetValue = when {
+                                    pressed -> 0.90f
+                                    focused -> 1.05f + lift * 0.06f
+                                    else -> 1f
                                 },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 3.dp, Alignment.CenterVertically),
+                                animationSpec = spring(dampingRatio = 0.62f, stiffness = 460f),
+                                label = "cndyIconScale_$idx",
+                            )
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .clickable(
+                                        interactionSource = interaction,
+                                        indication = null,
+                                    ) { onChange(tab) },
+                                contentAlignment = Alignment.Center,
                             ) {
-                                when (tab) {
-                                    DockTab.Home -> HomeGlyph(
-                                        active = focused,
-                                        color = iconColor,
-                                        modifier = Modifier.size(iconSize),
-                                    )
-                                    DockTab.News -> LibraryGlyph(
-                                        active = focused,
-                                        color = iconColor,
-                                        modifier = Modifier.size(iconSize),
-                                    )
-                                    DockTab.Search -> SearchGlyph(
-                                        active = focused,
-                                        color = iconColor,
-                                        modifier = Modifier.size(iconSize),
-                                    )
-                                    DockTab.Profile -> Box(
-                                        modifier = Modifier
-                                            .onGloballyPositioned { coords ->
-                                                val p = coords.positionInRoot()
-                                                val s = coords.size.width.toFloat().coerceAtLeast(1f)
-                                                onProfileAvatarPositioned(p, s)
-                                            }
-                                            .graphicsLayer {
-                                                alpha = if (hideProfileAvatar) 0f else 1f
-                                            },
-                                    ) {
-                                        ProfileGlyph(
+                                Column(
+                                    modifier = Modifier.graphicsLayer {
+                                        scaleX = itemScale
+                                        scaleY = itemScale
+                                    },
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 3.dp, Alignment.CenterVertically),
+                                ) {
+                                    when (tab) {
+                                        DockTab.Home -> HomeGlyph(
+                                            active = focused,
                                             color = iconColor,
                                             modifier = Modifier.size(iconSize),
                                         )
+                                        DockTab.News -> LibraryGlyph(
+                                            active = focused,
+                                            color = iconColor,
+                                            modifier = Modifier.size(iconSize),
+                                        )
+                                        DockTab.Search -> SearchGlyph(
+                                            active = focused,
+                                            color = iconColor,
+                                            modifier = Modifier.size(iconSize),
+                                        )
+                                        DockTab.Profile -> Box(
+                                            modifier = Modifier
+                                                .onGloballyPositioned { coords ->
+                                                    val p = coords.positionInRoot()
+                                                    val s = coords.size.width.toFloat().coerceAtLeast(1f)
+                                                    onProfileAvatarPositioned(p, s)
+                                                }
+                                                .graphicsLayer {
+                                                    alpha = if (hideProfileAvatar) 0f else 1f
+                                                },
+                                        ) {
+                                            if (!avatar.isNullOrBlank()) {
+                                                SquareAvatarIcon(
+                                                    avatar = avatar,
+                                                    active = focused,
+                                                    borderColor = if (focused) activeColor else Color.White.copy(alpha = 0.42f),
+                                                    size = if (compact) 23.dp else 25.dp,
+                                                )
+                                            } else {
+                                                ProfileGlyph(
+                                                    color = iconColor,
+                                                    modifier = Modifier.size(iconSize),
+                                                )
+                                            }
+                                        }
                                     }
-                                }
-                                if (!compact) {
-                                    Text(
-                                        text = tab.label,
-                                        color = iconColor,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
-                                        letterSpacing = 0.1.sp,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Clip,
-                                    )
+                                    if (!compact) {
+                                        Text(
+                                            text = tab.label,
+                                            color = iconColor,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+                                            letterSpacing = 0.1.sp,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Clip,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
+                }
+            }
+
+            // LAYER B (SIBLING outside bar clip — zero recursion!):
+            // Crystal-clear 3D water droplet magnifying & refracting the ACTUAL icons, labels & bar edges
+            // with vivid rainbow RGB fringes exactly like glass.cndy.dev (screenshots 4104923 & 4104924)!
+            if (lift > 0.02f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(horizontal = 4.dp)
+                        .offset(x = cellWidth * animatedPos)
+                        .width(cellWidth)
+                        .height(barHeight - 8.dp)
+                        .graphicsLayer {
+                            scaleX = dropletScaleX
+                            scaleY = dropletScaleY
+                            alpha = (lift * 1.15f).coerceIn(0f, 1f)
+                            clip = false
+                        }
+                        .shadow(
+                            elevation = 16.dp * lift,
+                            shape = CircleShape,
+                            ambientColor = Color.Black.copy(alpha = 0.22f),
+                            spotColor = Color.Black.copy(alpha = 0.34f),
+                        )
+                        .clip(CircleShape),
+                ) {
+                    if (barBackdrop.hasRecorded) {
+                        LiquidBackdropSlice(
+                            backdrop = barBackdrop,
+                            shape = CircleShape,
+                            cornerRadius = (barHeight - 8.dp) / 2,
+                            glassOpacity = 4,
+                            blurDp = 0.4.dp,
+                            refractionDp = 28.dp,
+                            dispersionDp = 8.5.dp,
+                            highlight = 1.0f,
+                            tintOverride = Color.White,
+                            tintAlphaOverride = 0.02f,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    // Bright crisp glass meniscus rim (amber left / pure white top / cyan right)
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .border(
+                                width = 1.15.dp,
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color(0xFFFFD08A).copy(alpha = 0.72f),
+                                        Color.White.copy(alpha = 0.88f),
+                                        Color(0xFF8BE0FF).copy(alpha = 0.68f),
+                                    ),
+                                ),
+                                shape = CircleShape,
+                            ),
+                    )
                 }
             }
         }

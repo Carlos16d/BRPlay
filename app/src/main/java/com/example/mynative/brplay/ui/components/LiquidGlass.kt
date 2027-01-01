@@ -140,36 +140,37 @@ half4 main(float2 fragCoord) {
     float dome = 1.0 - sqrt(max(0.0, 1.0 - t * t));
     float slope = dome * dome * (3.0 - 2.0 * dome);
 
-    // Interior gentle convex magnification so underlying art bends optically like real glass
-    float2 lensMagnify = -p * 0.036 * (1.0 - slope);
+    // Interior convex magnification so underlying icons & art bend optically like real glass
+    float2 lensMagnify = -p * 0.055 * (1.0 - slope * 0.65);
     float2 refractVec = -n * slope * uRefraction + lensMagnify;
     float2 dispVec = -n * slope * uDispersion;
 
     float2 uvG = clamp(fragCoord + refractVec, float2(0.0), uSize);
-    float2 uvR = clamp(fragCoord + refractVec + dispVec, float2(0.0), uSize);
-    float2 uvB = clamp(fragCoord + refractVec - dispVec, float2(0.0), uSize);
+    float2 uvR = clamp(fragCoord + refractVec + dispVec * 1.15, float2(0.0), uSize);
+    float2 uvB = clamp(fragCoord + refractVec - dispVec * 1.15, float2(0.0), uSize);
 
     half4 sG = content.eval(uvG);
     half sR = content.eval(uvR).r;
     half sB = content.eval(uvB).b;
     half3 rgb = half3(sR, sG.g, sB);
 
-    // Optical saturation boost matching CNDY1390 (saturation: 1.5)
+    // Optical vibrancy boost matching glass.cndy.dev (vivid glass refraction)
     half luma = dot(rgb, half3(0.2126, 0.7152, 0.0722));
-    rgb = mix(half3(luma), rgb, half(1.50));
+    rgb = mix(half3(luma), rgb, half(1.62));
 
-    // Translucent glass tint (keeps underlying posters vivid & colorful)
+    // Translucent glass tint (keeps underlying posters & icons vivid)
     rgb = mix(rgb, half3(uTint.rgb), half(uTint.a));
 
-    // Crisp 45° Fresnel specular edge + delicate inner glass caustic (CNDY1390 highlight.angleDeg = 45)
-    float outerRim = smoothstep(-2.4, -0.30, d) * (1.0 - smoothstep(-0.30, 0.9, d));
+    // Crisp 45° Fresnel specular rim + subtle rainbow edge dispersion (amber left / cyan right like glass.cndy.dev)
+    float outerRim = smoothstep(-3.0, -0.35, d) * (1.0 - smoothstep(-0.35, 0.85, d));
     float topLight = clamp(dot(n, normalize(float2(-0.707, -0.707))), 0.0, 1.0);
     float botBounce = clamp(dot(n, normalize(float2(0.707, 0.707))), 0.0, 1.0);
-    float spec = outerRim * (0.20 + 0.88 * topLight + 0.44 * botBounce) * uHighlight;
+    float spec = outerRim * (0.24 + 0.96 * topLight + 0.56 * botBounce) * uHighlight;
 
-    float innerSheen = smoothstep(-bezel * 0.72, -bezel * 0.10, d) * clamp(-n.y, 0.0, 1.0) * 0.14 * uHighlight;
-    float prismGlow = slope * outerRim * 0.18 * uHighlight;
-    rgb += half3(spec + innerSheen + prismGlow, spec + innerSheen, spec + innerSheen + prismGlow * 1.35);
+    float innerSheen = smoothstep(-bezel * 0.78, -bezel * 0.12, d) * clamp(-n.y, 0.0, 1.0) * 0.16 * uHighlight;
+    float edgeDisp = clamp(uDispersion * 0.055, 0.0, 0.45) * slope * smoothstep(-bezel * 0.55, -0.6, d) * uHighlight;
+    half3 caustic = mix(half3(1.0, 0.68, 0.25), half3(0.32, 0.78, 1.0), half(clamp(n.x * 0.5 + 0.5, 0.0, 1.0)));
+    rgb += half3(spec + innerSheen) + caustic * half(edgeDisp);
 
     return half4(clamp(rgb, half3(0.0), half3(1.0)), half(1.0));
 }

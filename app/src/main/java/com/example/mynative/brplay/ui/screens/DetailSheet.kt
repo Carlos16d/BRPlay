@@ -55,11 +55,13 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
@@ -69,13 +71,17 @@ import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -126,6 +132,7 @@ import com.example.mynative.brplay.data.isPortugueseTag
 import com.example.mynative.brplay.data.prioritizePortuguese
 import com.example.mynative.brplay.player.NativeYouTubePlayer
 import com.example.mynative.brplay.player.extractYouTubeId
+import com.pierfrancescosoffritti.androidyoutubeplayer.core.player.YouTubePlayer
 import com.example.mynative.brplay.ui.components.FrostedBackdropVeil
 import com.example.mynative.brplay.ui.components.LiquidBackdropSlice
 import com.example.mynative.brplay.ui.components.LiquidBackdropState
@@ -1062,6 +1069,26 @@ private fun InlineTrailerHero(
         }
     }
 
+    // Trailer progress state & controls visibility (works on BOTH ExoPlayer and fallback YouTube!)
+    var trailerPosMs by remember(trailerUrl) { mutableLongStateOf(0L) }
+    var trailerDurMs by remember(trailerUrl) { mutableLongStateOf(1L) }
+    var ytPlayerRef by remember(trailerUrl) { mutableStateOf<YouTubePlayer?>(null) }
+    var controlsVisible by remember(trailerUrl) { mutableStateOf(true) }
+
+    LaunchedEffect(directExo) {
+        while (directExo != null) {
+            trailerPosMs = directExo.currentPosition.coerceAtLeast(0L)
+            trailerDurMs = directExo.duration.coerceAtLeast(1L)
+            delay(300)
+        }
+    }
+    LaunchedEffect(controlsVisible, paused, isPlaying) {
+        if (controlsVisible && !paused && isPlaying) {
+            delay(3600)
+            controlsVisible = false
+        }
+    }
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
@@ -1085,7 +1112,7 @@ private fun InlineTrailerHero(
             )
         } else if (useYtWebFallback && youtubeId != null && ytError == null) {
             // Last-resort fallback only if direct stream resolution was blocked:
-            // 1.44x clipped overscan pushes YouTube's chrome outside the viewport.
+            // 1.56x clipped overscan pushes YouTube's title bar, share button & watermark completely outside!
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1098,28 +1125,33 @@ private fun InlineTrailerHero(
                         paused = paused,
                         loop = true,
                         onPlayingChange = { playing -> isPlaying = playing },
+                        onTimeUpdate = { curSec, durSec ->
+                            if (curSec >= 0f) trailerPosMs = (curSec * 1000f).toLong()
+                            if (durSec > 0f) trailerDurMs = (durSec * 1000f).toLong()
+                        },
+                        onPlayerReady = { p -> ytPlayerRef = p },
                         onError = { err -> ytError = err.name },
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                scaleX = 1.44f
-                                scaleY = 1.44f
+                                scaleX = 1.56f
+                                scaleY = 1.56f
                             },
                     )
                 }
             }
         }
 
-        // Opaque crisp artwork cover hides loading frames & fallback YouTube unstarted overlays
+        // Opaque crisp artwork cover hides loading frames & fallback YouTube unstarted/paused overlays
         val showArtCover = when {
             useNativeExo -> !isPlaying
-            useYtWebFallback && ytError == null -> !showLiveYtVideo
+            useYtWebFallback && ytError == null -> !showLiveYtVideo || paused
             else -> true
         }
         AnimatedVisibility(
             visible = showArtCover && effectiveArt.isNotBlank(),
             enter = fadeIn(tween(120)),
-            exit = fadeOut(tween(340)),
+            exit = fadeOut(tween(280)),
             modifier = Modifier.fillMaxSize(),
         ) {
             AsyncImage(
@@ -1130,8 +1162,8 @@ private fun InlineTrailerHero(
             )
         }
 
-        // Transparent touch-blocking layer over active trailer so taps ONLY toggle BRPlay
-        // play/pause and NEVER wake up YouTube's own controls or share buttons.
+        // Transparent touch-blocking layer over active trailer so taps ONLY show/hide BRPlay controls
+        // and NEVER wake up YouTube's own controls or share buttons.
         if (useNativeExo || (useYtWebFallback && ytError == null)) {
             Box(
                 modifier = Modifier
@@ -1139,13 +1171,13 @@ private fun InlineTrailerHero(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                    ) { paused = !paused },
+                    ) { controlsVisible = !controlsVisible },
             )
         }
 
-        // Sleek BRPlay frosted pause overlay covers paused trailer cleanly!
+        // Subtle dim scrim behind active custom controls (no giant duplicate pause/play icon)
         AnimatedVisibility(
-            visible = paused && (canAutoPlayDirect || (canAutoPlayYouTube && ytError == null)),
+            visible = (paused || controlsVisible) && (useNativeExo || (useYtWebFallback && ytError == null)),
             enter = fadeIn(tween(160)),
             exit = fadeOut(tween(150)),
             modifier = Modifier.fillMaxSize(),
@@ -1153,29 +1185,14 @@ private fun InlineTrailerHero(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.52f))
+                    .background(Color.Black.copy(alpha = if (paused) 0.44f else 0.24f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                    ) { paused = false },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(62.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.22f))
-                        .border(1.2.dp, Color.White.copy(alpha = 0.58f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Filled.PlayArrow,
-                        "Retomar trailer",
-                        tint = Color.White,
-                        modifier = Modifier.size(34.dp),
-                    )
-                }
-            }
+                    ) {
+                        if (paused) paused = false else controlsVisible = false
+                    },
+            )
         }
 
         // Cinematic bottom vignette blending hero into modal body (strong top fade hides edge seams)
@@ -1332,60 +1349,114 @@ private fun InlineTrailerHero(
             }
         }
 
-        // Bottom-right custom BRPlay trailer controls (NO YouTube chrome!)
-        if (canAutoPlayDirect || canAutoPlayYouTube) {
-            Row(
+        // Custom BRPlay inline trailer controls ONLY: Play/Pause, -10s, +10s, Volume, and slim Seekbar (NO fullscreen button!)
+        if (useNativeExo || (useYtWebFallback && ytError == null)) {
+            AnimatedVisibility(
+                visible = controlsVisible || paused,
+                enter = fadeIn(tween(160)),
+                exit = fadeOut(tween(180)),
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
             ) {
-                Box(
+                Column(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.62f))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                        .clickable { paused = !paused },
-                    contentAlignment = Alignment.Center,
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Icon(
-                        if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                        "Play/Pause trailer",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.62f))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                        .clickable { muted = !muted },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                        "Som do trailer",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.62f))
-                        .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape)
-                        .clickable {
-                            paused = true
-                            onOpenFullscreen(trailerUrl, "${movie.title} — Trailer ($sourceLabel)")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.62f))
+                                    .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                                    .clickable {
+                                        val target = (trailerPosMs - 10_000L).coerceAtLeast(0L)
+                                        trailerPosMs = target
+                                        if (directExo != null) directExo.seekTo(target)
+                                        else ytPlayerRef?.seekTo(target / 1000f)
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Filled.Replay10, "Voltar 10s", tint = Color.White, modifier = Modifier.size(18.dp))
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.92f))
+                                    .clickable { paused = !paused },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                                    "Play/Pause trailer",
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.62f))
+                                    .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                                    .clickable {
+                                        val target = (trailerPosMs + 10_000L).coerceAtMost(trailerDurMs.coerceAtLeast(10_000L))
+                                        trailerPosMs = target
+                                        if (directExo != null) directExo.seekTo(target)
+                                        else ytPlayerRef?.seekTo(target / 1000f)
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Filled.Forward10, "Avançar 10s", tint = Color.White, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black.copy(alpha = 0.62f))
+                                .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                                .clickable { muted = !muted },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                "Som do trailer",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                    Slider(
+                        value = trailerPosMs.toFloat().coerceIn(0f, trailerDurMs.toFloat().coerceAtLeast(1f)),
+                        valueRange = 0f..trailerDurMs.toFloat().coerceAtLeast(1f),
+                        onValueChange = { v ->
+                            val target = v.toLong()
+                            trailerPosMs = target
+                            if (directExo != null) directExo.seekTo(target)
+                            else ytPlayerRef?.seekTo(target / 1000f)
                         },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Filled.Fullscreen, "Tela cheia", tint = Color.White, modifier = Modifier.size(19.dp))
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color(0xFFFFA056),
+                            activeTrackColor = Color(0xFFFFA056),
+                            inactiveTrackColor = Color.White.copy(alpha = 0.32f),
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(22.dp),
+                    )
                 }
             }
         }
